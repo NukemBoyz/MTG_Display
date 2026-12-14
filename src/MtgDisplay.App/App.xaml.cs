@@ -62,7 +62,8 @@ public partial class App : Application
 
         var store = new StateStore(options.DataDir ?? StateStore.DefaultFolder());
         string lanIp = options.ThisPcOnly ? options.Ip ?? "127.0.0.1" : LanAddress.Best(options.Ip);
-        _server = new WebServer(store, options.Port, () => lanIp, options.ThisPcOnly ? IPAddress.Loopback : IPAddress.Any);
+        var display = new DisplayState();
+        _server = new WebServer(store, options.Port, () => lanIp, options.ThisPcOnly ? IPAddress.Loopback : IPAddress.Any, display);
         try { _server.Start(); }
         catch (SocketException)
         {
@@ -73,7 +74,7 @@ public partial class App : Application
             return false;
         }
 
-        var model = new AppModel(store, lanIp, _server.Port);
+        var model = new AppModel(store, lanIp, _server.Port, display);
         var window = new MainWindow(model);
         MainWindow = window;
         window.Show();

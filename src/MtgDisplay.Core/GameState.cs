@@ -1,36 +1,74 @@
 using System.Globalization;
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
 
 namespace MtgDisplay.Core;
 
-/// <summary>One player of a match.</summary>
+public static class AppInfo
+{
+    /// <summary>The version from Directory.Build.props ("2.1.0"), shown in the app and on the web pages.</summary>
+    public static string Version { get; } = ReadVersion();
+
+    private static string ReadVersion()
+    {
+        string? text = typeof(AppInfo).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        if (string.IsNullOrWhiteSpace(text)) return "0.0.0";
+        int plus = text.IndexOf('+');        // the build adds "+<commit>"
+        return plus > 0 ? text.Substring(0, plus) : text;
+    }
+}
+
+/// <summary>One player at a table.</summary>
 public sealed class PlayerState
 {
     public string Name { get; set; } = "";
     public int Life { get; set; }
+
+    /// <summary>Commander games: combat damage taken from the commander of each seat (own seat stays 0).</summary>
+    public int[] CommanderDamage { get; } = new int[GameState.CommanderSeats];
 }
 
-/// <summary>One of the twenty matches. <see cref="Hidden"/> matches are left off the scoreboard.</summary>
+/// <summary>
+/// One of the twenty tables. Two players in Magic and Yu-Gi-Oh; a Commander table seats <see cref="Seats"/> (2 to 4);
+/// Two-Headed Giant seats four (two teams of two) and Kings six (two teams of a king and two lords).
+/// <see cref="Hidden"/> tables are left off the scoreboard.
+/// </summary>
 public sealed class MatchState
 {
     public string Title { get; set; } = "";
     public bool Hidden { get; set; }
-    public PlayerState[] Players { get; } = { new(), new() };
+    public int Seats { get; set; } = GameState.CommanderSeats;
+    public PlayerState[] Players { get; } = { new(), new(), new(), new(), new(), new() };
 }
 
 /// <summary>
 /// Everything that is saved and sent to phones and OBS. The JSON shape (lifeMode, matches[title, hidden,
-/// players[name, life]], updated_at) is the contract the phone page and the OBS overlay read: do not change it.
+/// players[name, life]], updated_at) is the contract the phone page and the OBS overlay read: only ever add to it.
 /// </summary>
 public sealed class GameState
 {
     public const int MatchCount = 20;
+    public const int MaxSeats = 6;
+    public const int CommanderSeats = 4;
+    public const int CommanderLethal = 21;
     public const string Magic = "mtg";
     public const string YuGiOh = "yugioh";
+    public const string Commander = "commander";
+
+    /// <summary>Two-Headed Giant: two teams of two, each team sharing one life total of 30. Seats 1 and 2 against 3 and 4.</summary>
+    public const string Giant = "giant";
+
+    /// <summary>
+    /// Kings (Emperor): two teams of three. Seat 1 is the first team's king and seats 2 and 3 its lords; seat 4 is the
+    /// other king and seats 5 and 6 its lords. A king cannot be attacked while one of their lords still stands, and
+    /// the team loses when its king falls.
+    /// </summary>
+    public const string Kings = "kings";
 
     public string LifeMode { get; set; } = Magic;
     public MatchState[] Matches { get; } = new MatchState[MatchCount];
+    public Tournament? Tournament { get; set; }
     public string UpdatedAt { get; set; } = "";
 
     public GameState()
@@ -39,19 +77,77 @@ public sealed class GameState
         Stamp();
     }
 
-    public static bool IsLifeMode(string? mode) => mode is Magic or YuGiOh;
-    public static int StartingLife(string? mode) => mode == YuGiOh ? 8000 : 20;
+    public static bool IsLifeMode(string? mode) => mode is Magic or YuGiOh or Commander or Giant or Kings;
+    public static int StartingLife(string? mode) => mode switch { YuGiOh => 8000, Commander => 40, Giant => 30, _ => 20 };
+    public static string GameName(string? mode) => mode switch
+    {
+        YuGiOh => "Yu-Gi-Oh", Commander => "Commander", Giant => "Two-Headed Giant", Kings => "Kings", _ => "Magic",
+    };
+
+    /// <summary>The one-against-one games, which are the ones a tournament can be run for.</summary>
+    public static bool IsDuel(string? mode) => mode is not (Commander or Giant or Kings);
+
+    /// <summary>Two teams face each other at every table (Two-Headed Giant and Kings).</summary>
+    public static bool IsTeamGame(string? mode) => mode is Giant or Kings;
+
+    /// <summary>The team (1 or 2) a seat plays for in a team game; 0 in the other games.</summary>
+    public static int TeamOf(string? mode, int seat) => mode switch
+    {
+        Giant => seat < 2 ? 1 : seat < 4 ? 2 : 0,
+        Kings => seat < 3 ? 1 : seat < 6 ? 2 : 0,
+        _ => 0,
+    };
+
+    /// <summary>Kings: seats 1 and 4 are the two kings.</summary>
+    public static bool IsKing(int seat) => seat is 0 or 3;
     public static string DefaultTitle(int index) => "#" + (index + 1).ToString(CultureInfo.InvariantCulture);
-    public static string DefaultName(int player) => player == 1 ? "Player 2" : "Player 1";
+    public static string DefaultName(int seat) => "Player " + (seat + 1).ToString(CultureInfo.InvariantCulture);
 
     /// <summary>True while the match still has the title it started with ("#3").</summary>
     public static bool IsDefaultTitle(string title, int index) => title == DefaultTitle(index);
 
+    /// <summary>How many players sit at this table in the game being played.</summary>
+    public int SeatsAt(int match) => LifeMode switch
+    {
+        Commander => Math.Clamp(Matches[match].Seats, 2, CommanderSeats),
+        Giant => 4,
+        Kings => 6,
+        _ => 2,
+    };
+
+    /// <summary>
+    /// A Commander player is out at 0 life or with 21 damage from one commander; a Kings player and a
+    /// Two-Headed Giant team at 0 life.
+    /// </summary>
+    public bool IsOut(PlayerState player) => LifeMode switch
+    {
+        Commander => player.Life <= 0 || player.CommanderDamage.Any(d => d >= CommanderLethal),
+        Giant or Kings => player.Life <= 0,
+        _ => false,
+    };
+
+    /// <summary>Kings: a team's king cannot be attacked while one of its two lords is still in the game.</summary>
+    public bool KingProtected(int match, int team)
+    {
+        if (LifeMode != Kings || team is not (1 or 2)) return false;
+        var players = Matches[match].Players;
+        int king = team == 1 ? 0 : 3;
+        return players[king + 1].Life > 0 || players[king + 2].Life > 0;
+    }
+
+    /// <summary>The team (1 or 2) that has lost at this table: its king has fallen, or its shared life is gone. 0 while both stand.</summary>
+    public int LosingTeam(int match)
+    {
+        var players = Matches[match].Players;
+        int second = LifeMode == Kings ? 3 : LifeMode == Giant ? 2 : -1;
+        if (second < 0) return 0;
+        return players[0].Life <= 0 ? 1 : players[second].Life <= 0 ? 2 : 0;
+    }
+
     public static MatchState DefaultMatch(int index, int life)
     {
         var m = new MatchState { Title = DefaultTitle(index) };
-        m.Players[0].Name = DefaultName(0); m.Players[0].Life = life;
-        m.Players[1].Name = DefaultName(1); m.Players[1].Life = life;
+        for (int p = 0; p < MaxSeats; p++) { m.Players[p].Name = DefaultName(p); m.Players[p].Life = life; }
         return m;
     }
 
@@ -59,12 +155,16 @@ public sealed class GameState
 
     public GameState Clone()
     {
-        var copy = new GameState { LifeMode = LifeMode, UpdatedAt = UpdatedAt };
+        var copy = new GameState { LifeMode = LifeMode, UpdatedAt = UpdatedAt, Tournament = Tournament?.Clone() };
         for (int i = 0; i < MatchCount; i++)
         {
             var from = Matches[i]; var to = copy.Matches[i];
-            to.Title = from.Title; to.Hidden = from.Hidden;
-            for (int p = 0; p < 2; p++) { to.Players[p].Name = from.Players[p].Name; to.Players[p].Life = from.Players[p].Life; }
+            to.Title = from.Title; to.Hidden = from.Hidden; to.Seats = from.Seats;
+            for (int p = 0; p < MaxSeats; p++)
+            {
+                to.Players[p].Name = from.Players[p].Name; to.Players[p].Life = from.Players[p].Life;
+                Array.Copy(from.Players[p].CommanderDamage, to.Players[p].CommanderDamage, CommanderSeats);
+            }
         }
         return copy;
     }
@@ -96,10 +196,13 @@ public sealed class GameState
 
     public static int Clamp(long life) => (int)Math.Clamp(life, int.MinValue, int.MaxValue);
 
-    private static JsonElement Property(JsonElement obj, string name) =>
+    internal static JsonElement Property(JsonElement obj, string name) =>
         obj.ValueKind == JsonValueKind.Object && obj.TryGetProperty(name, out var value) ? value : default;
 
-    /// <summary>A whole state from JSON (the save file, or the browser scoreboard posting its copy).</summary>
+    internal static int Whole(JsonElement value, int fallback) =>
+        value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out int n) ? n : fallback;
+
+    /// <summary>A whole state from JSON (the save file, or a browser posting its copy).</summary>
     public static GameState FromJson(JsonElement payload)
     {
         var state = new GameState();
@@ -114,6 +217,7 @@ public sealed class GameState
             var players = Property(src, "players");
             var to = state.Matches[i];
             to.Title = Text(Property(src, "title"), DefaultTitle(i));
+            to.Seats = Math.Clamp(Whole(Property(src, "seats"), CommanderSeats), 2, CommanderSeats);
             var hidden = Property(src, "hidden");
             to.Hidden = hidden.ValueKind switch
             {
@@ -124,14 +228,20 @@ public sealed class GameState
                 JsonValueKind.Object => hidden.EnumerateObject().Any(),
                 _ => false,
             };
-            for (int p = 0; p < 2; p++)
+            for (int p = 0; p < MaxSeats; p++)
             {
                 var player = players.ValueKind == JsonValueKind.Array && players.GetArrayLength() > p ? players[p] : default;
                 to.Players[p].Name = Text(Property(player, "name"), DefaultName(p));
                 var life = Property(player, "life");
-                to.Players[p].Life = life.ValueKind == JsonValueKind.Undefined ? 20 : Life(life);
+                // Seats 3 to 6 are missing from files written before the games that use them: they start at the game's life.
+                to.Players[p].Life = life.ValueKind != JsonValueKind.Undefined ? Life(life) : p < 2 && IsDuel(state.LifeMode) ? 20 : StartingLife(state.LifeMode);
+                var damage = Property(player, "commanderDamage");
+                if (damage.ValueKind == JsonValueKind.Array)
+                    for (int from = 0; from < CommanderSeats && from < damage.GetArrayLength(); from++)
+                        to.Players[p].CommanderDamage[from] = Math.Max(0, Whole(damage[from], 0));
             }
         }
+        state.Tournament = Tournament.FromJson(Property(payload, "tournament"));
         return state;
     }
 
@@ -143,36 +253,78 @@ public sealed class GameState
 
     // ---- writing ----
 
-    public byte[] ToJsonBytes(bool indented = false)
+    /// <param name="forSave">
+    /// The save file keeps all six seats of every table. Phones and OBS get the players in play: exactly two in
+    /// Magic and Yu-Gi-Oh (the shape earlier versions sent), the table's seats in Commander, four in Two-Headed
+    /// Giant and six in Kings (each with its team, and in Kings its role).
+    /// </param>
+    public byte[] ToJsonBytes(bool indented = false, bool forSave = false)
     {
         using var buffer = new MemoryStream();
         using (var w = new Utf8JsonWriter(buffer, new JsonWriterOptions { Indented = indented }))
-        {
-            w.WriteStartObject();
-            w.WriteString("lifeMode", LifeMode);
-            w.WriteStartArray("matches");
-            foreach (var m in Matches)
-            {
-                w.WriteStartObject();
-                w.WriteString("title", m.Title);
-                w.WriteBoolean("hidden", m.Hidden);
-                w.WriteStartArray("players");
-                foreach (var p in m.Players)
-                {
-                    w.WriteStartObject();
-                    w.WriteString("name", p.Name);
-                    w.WriteNumber("life", p.Life);
-                    w.WriteEndObject();
-                }
-                w.WriteEndArray();
-                w.WriteEndObject();
-            }
-            w.WriteEndArray();
-            w.WriteString("updated_at", UpdatedAt);
-            w.WriteEndObject();
-        }
+            Write(w, forSave);
         return buffer.ToArray();
     }
 
-    public string ToJson(bool indented = false) => Encoding.UTF8.GetString(ToJsonBytes(indented));
+    public void Write(Utf8JsonWriter w, bool forSave = false)
+    {
+        bool commander = LifeMode == Commander;
+        bool teams = IsTeamGame(LifeMode);
+        w.WriteStartObject();
+        w.WriteString("lifeMode", LifeMode);
+        w.WriteStartArray("matches");
+        for (int i = 0; i < MatchCount; i++)
+        {
+            var m = Matches[i];
+            int seats = forSave ? MaxSeats : SeatsAt(i);
+            w.WriteStartObject();
+            w.WriteString("title", m.Title);
+            w.WriteBoolean("hidden", m.Hidden);
+            if (forSave || commander) w.WriteNumber("seats", Math.Clamp(m.Seats, 2, CommanderSeats));
+            else if (teams)
+            {
+                w.WriteNumber("seats", seats);
+                w.WriteNumber("loser", LosingTeam(i));
+            }
+            w.WriteStartArray("players");
+            for (int p = 0; p < seats; p++)
+            {
+                var player = m.Players[p];
+                w.WriteStartObject();
+                w.WriteString("name", player.Name);
+                w.WriteNumber("life", player.Life);
+                if (forSave || commander)
+                {
+                    w.WriteStartArray("commanderDamage");
+                    for (int from = 0; from < Math.Min(seats, CommanderSeats); from++) w.WriteNumberValue(player.CommanderDamage[from]);
+                    w.WriteEndArray();
+                    if (commander) w.WriteBoolean("out", IsOut(player));
+                }
+                else if (teams)
+                {
+                    int team = TeamOf(LifeMode, p);
+                    w.WriteNumber("team", team);
+                    if (LifeMode == Kings)
+                    {
+                        w.WriteString("role", IsKing(p) ? "king" : "lord");
+                        if (IsKing(p)) w.WriteBoolean("protected", KingProtected(i, team));
+                    }
+                    w.WriteBoolean("out", IsOut(player));
+                }
+                w.WriteEndObject();
+            }
+            w.WriteEndArray();
+            w.WriteEndObject();
+        }
+        w.WriteEndArray();
+        if (Tournament != null)
+        {
+            w.WritePropertyName("tournament");
+            Tournament.Write(w);
+        }
+        w.WriteString("updated_at", UpdatedAt);
+        w.WriteEndObject();
+    }
+
+    public string ToJson(bool indented = false, bool forSave = false) => Encoding.UTF8.GetString(ToJsonBytes(indented, forSave));
 }

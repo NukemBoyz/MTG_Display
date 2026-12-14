@@ -1,0 +1,292 @@
+{
+  "note": "Short reminders written for MTG Display. They are not the official rules: when a card or a judge says otherwise, that wins.",
+  "sheets": [
+    {
+      "id": "mtg",
+      "title": "Magic: Standard play",
+      "summary": "Two players, 20 life, 60-card decks. A match is best of three games.",
+      "sections": [
+        {
+          "heading": "Your deck",
+          "points": [
+            "At least 60 cards, plus a sideboard of up to 15.",
+            "No more than 4 copies of a card, counting deck and sideboard together. Basic lands are unlimited.",
+            "Standard only allows cards from the most recent sets. Check the current legal sets and banned list before the event."
+          ]
+        },
+        {
+          "heading": "Starting a game",
+          "points": [
+            "Each player starts at 20 life and draws 7 cards.",
+            "Mulligan: shuffle your hand back, draw 7 again, then put one card on the bottom for each mulligan you have taken.",
+            "The player who goes first skips the draw on their first turn.",
+            "After game one the loser chooses who goes first, and both players may swap cards with their sideboard."
+          ]
+        },
+        {
+          "heading": "Your turn",
+          "points": [
+            "Beginning: untap, upkeep, draw a card.",
+            "First main phase: play a land, cast spells.",
+            "Combat: declare attackers, opponent declares blockers, damage is dealt.",
+            "Second main phase, then the end step. Discard down to 7 cards."
+          ]
+        },
+        {
+          "heading": "Things people forget",
+          "points": [
+            "One land per turn.",
+            "A creature cannot attack or use a tap ability on the turn it came under your control, unless it has haste.",
+            "Instants and abilities can be used on any turn; sorceries, creatures and other permanents only in your own main phase with nothing else waiting to resolve.",
+            "Damage on creatures wears off at the end of the turn."
+          ]
+        },
+        {
+          "heading": "Winning",
+          "points": [
+            "Your opponent is at 0 life or less.",
+            "Your opponent has to draw a card and their library is empty.",
+            "Your opponent has 10 poison counters.",
+            "A card says you win, or your opponent concedes."
+          ]
+        },
+        {
+          "heading": "Tournament play",
+          "points": [
+            "Best of three games. A match win is 3 points, a draw 1, a loss 0.",
+            "Swiss rounds: everybody plays every round, against someone with the same or a similar record.",
+            "After the last round the top players go into a knockout bracket.",
+            "Call the organiser when you disagree about a rule. Do not settle it yourselves."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "commander",
+      "title": "Magic: Commander",
+      "summary": "Usually four players, everyone for themselves, 40 life, 100-card decks led by a legendary creature.",
+      "sections": [
+        {
+          "heading": "Your deck",
+          "points": [
+            "Exactly 100 cards including your commander. No sideboard.",
+            "One copy of each card, except basic lands.",
+            "Your commander is a legendary creature (or a card that says it can be your commander).",
+            "Every card in the deck may only use the colours in your commander's colour identity: its mana cost and the mana symbols in its rules text."
+          ]
+        },
+        {
+          "heading": "Starting a game",
+          "points": [
+            "Each player starts at 40 life with their commander face up in the command zone.",
+            "Draw 7 cards. The first mulligan in a multiplayer game is free; after that, one card to the bottom for each extra mulligan.",
+            "Turns go clockwise. In a multiplayer game the first player draws on their first turn too."
+          ]
+        },
+        {
+          "heading": "Your commander",
+          "points": [
+            "Cast it from the command zone as if it were in your hand.",
+            "Commander tax: it costs 2 more for each time you have already cast it from the command zone this game.",
+            "If it would go to your hand or library you may put it in the command zone instead. If it goes to the graveyard or exile you may move it to the command zone."
+          ]
+        },
+        {
+          "heading": "Commander damage",
+          "points": [
+            "A player who has taken 21 or more combat damage from the same commander loses.",
+            "It is counted separately for each commander, and it never goes away, even if that commander leaves and comes back.",
+            "Gaining life does not undo it. Track it on your phone counter under Commander damage."
+          ]
+        },
+        {
+          "heading": "Winning and losing",
+          "points": [
+            "You are out at 0 life, 21 commander damage from one commander, 10 poison counters, or when you must draw from an empty library.",
+            "When a player leaves, everything they own leaves the game with them.",
+            "The last player standing wins."
+          ]
+        },
+        {
+          "heading": "At the table",
+          "points": [
+            "You can attack different players with different creatures in the same combat.",
+            "Agree before you start how strong the decks are and which house rules apply.",
+            "The Commander banned list is separate from other formats. Check it before you build."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "giant",
+      "title": "Magic: Two-Headed Giant",
+      "summary": "Two teams of two. Teammates share one life total of 30 and take their turns together.",
+      "sections": [
+        {
+          "heading": "Teams and seats",
+          "points": [
+            "Two against two. Teammates sit side by side, facing the other team.",
+            "Each player has their own deck, hand, lands and creatures. Mana and cards are not shared.",
+            "Teammates may show each other their hands and talk about what to do."
+          ]
+        },
+        {
+          "heading": "Starting a game",
+          "points": [
+            "Each team starts with one shared life total of 30. Everyone draws 7 cards.",
+            "The first mulligan is free; after that, one card to the bottom for each extra mulligan.",
+            "The team that goes first skips the draw on its first turn."
+          ]
+        },
+        {
+          "heading": "Shared turns",
+          "points": [
+            "A team takes its turn together: both players untap, draw, play lands and cast spells in the same turn.",
+            "The team with priority decides between themselves who acts first.",
+            "Each player still plays only one land a turn."
+          ]
+        },
+        {
+          "heading": "Combat",
+          "points": [
+            "A team attacks together in one combat. Creatures attack the other team, not one of its players.",
+            "Either defending player may block any attacker with their own creatures.",
+            "Unblocked damage comes off the defending team's shared life total."
+          ]
+        },
+        {
+          "heading": "Life and losing",
+          "points": [
+            "Damage, life loss and life gain for either player change the team's one total.",
+            "A team loses at 0 life, or with 15 poison counters between them.",
+            "If one player would lose, for example by drawing from an empty library, the whole team loses."
+          ]
+        },
+        {
+          "heading": "Good to know",
+          "points": [
+            "\"Each opponent\" means both players of the other team, so such effects usually happen twice.",
+            "A spell that targets a player targets one head, even though the life total is shared.",
+            "Many groups share the 4-copy limit across both decks of a team. Agree before you start."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "kings",
+      "title": "Magic: Kings",
+      "summary": "Three against three. Each team is a king behind two lords: break the front line, then take the king. Also known as Emperor.",
+      "sections": [
+        {
+          "heading": "Teams and seats",
+          "points": [
+            "Two teams of three. The king sits in the middle with a lord on each side.",
+            "The lords are the front line and face the other team's lords.",
+            "Teammates may talk and plan openly. Cards and mana are not shared."
+          ]
+        },
+        {
+          "heading": "Life",
+          "points": [
+            "Every player has their own life total and starts at 20.",
+            "A player at 0 life is out of the game, and everything they own leaves with them.",
+            "The scoreboard shows who is out, and whether a king is still shielded."
+          ]
+        },
+        {
+          "heading": "The front line",
+          "points": [
+            "A king cannot be attacked while one of their lords is still in the game.",
+            "Lords can cross attack: straight ahead or at the other enemy lord.",
+            "When both lords of a team are out, their king can be attacked."
+          ]
+        },
+        {
+          "heading": "Winning",
+          "points": [
+            "Bring the enemy king to 0 life and your team wins.",
+            "Lords whose king has fallen lose with him, whatever their own life total.",
+            "A king can keep fighting after both lords are gone."
+          ]
+        },
+        {
+          "heading": "Turns",
+          "points": [
+            "Pick who starts at random. Turns go clockwise around the table, so the teams alternate.",
+            "Everybody draws on their first turn.",
+            "The first mulligan is free; after that, one card to the bottom for each extra mulligan."
+          ]
+        },
+        {
+          "heading": "Agree before you start",
+          "points": [
+            "Whether a shielded king can still be hit by spells and abilities, or only attacks are stopped.",
+            "Whether kings may attack while their lords still stand.",
+            "Classic Emperor also lets a player hand a creature over to a teammate. Decide whether you use that."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "yugioh",
+      "title": "Yu-Gi-Oh!",
+      "summary": "Two players, 8000 Life Points. A match is best of three duels.",
+      "sections": [
+        {
+          "heading": "Your deck",
+          "points": [
+            "Main Deck: 40 to 60 cards.",
+            "Extra Deck: up to 15 Fusion, Synchro, Xyz and Link monsters. Side Deck: up to 15 cards.",
+            "No more than 3 copies of a card across all three decks.",
+            "Check the current Forbidden and Limited list: some cards are banned or limited to 1 or 2 copies."
+          ]
+        },
+        {
+          "heading": "Starting a duel",
+          "points": [
+            "Each player starts at 8000 Life Points and draws 5 cards.",
+            "The player who goes first does not draw on their first turn and cannot attack on it.",
+            "After a duel the loser chooses who goes first in the next one, and both players may swap cards with their Side Deck."
+          ]
+        },
+        {
+          "heading": "Your turn",
+          "points": [
+            "Draw Phase: draw one card.",
+            "Standby Phase: some card effects happen here.",
+            "Main Phase 1: summon, set, activate cards, change battle positions.",
+            "Battle Phase: attack with your monsters.",
+            "Main Phase 2, then the End Phase. Discard down to 6 cards."
+          ]
+        },
+        {
+          "heading": "Summoning",
+          "points": [
+            "One Normal Summon or Set per turn.",
+            "Level 5 and 6 monsters need 1 Tribute; Level 7 and higher need 2.",
+            "Special Summons are not limited in number, but each needs a card effect or its own summoning method.",
+            "A Spell can be played the turn you draw it. A Trap must be Set first and can be activated from the next turn on."
+          ]
+        },
+        {
+          "heading": "Winning",
+          "points": [
+            "Your opponent's Life Points reach 0.",
+            "Your opponent has to draw a card and their Deck is empty.",
+            "A card effect says you win, such as holding all five pieces of Exodia.",
+            "Your opponent concedes."
+          ]
+        },
+        {
+          "heading": "Tournament play",
+          "points": [
+            "Best of three duels. A match win is 3 points, a loss 0.",
+            "Swiss rounds: everybody plays every round, against someone with the same or a similar record.",
+            "After the last round the top players go into a knockout bracket.",
+            "Call the organiser when you disagree about a rule. Do not settle it yourselves."
+          ]
+        }
+      ]
+    }
+  ]
+}

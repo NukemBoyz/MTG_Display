@@ -4,8 +4,18 @@ A LAN scoreboard for tabletop card games. Run it on the PC attached to your TV,
 and every player scans a QR code to get a life counter on their own phone.
 Up to 20 matches, five on screen at a time.
 
-Supports both **Magic** (20 life) and **Yu-Gi-Oh** (8000 life), switchable
-mid-session — the whole scoreboard, including the backdrop, follows the game.
+Five games, switchable mid-session — the whole scoreboard, backdrop included,
+follows the game:
+
+- **Magic** (20 life, two players a table)
+- **Magic: Commander** (40 life, two to four players a table, commander damage)
+- **Magic: Two-Headed Giant** (two teams of two, each sharing 30 life)
+- **Magic: Kings**, also known as Emperor (three against three: a king behind two lords)
+- **Yu-Gi-Oh** (8000 Life Points)
+
+It also runs a **tournament** for Magic or Yu-Gi-Oh (Swiss rounds, then a
+top-cut bracket, or a straight knockout) and can put a **rules sheet** for any
+of the games on the big screen.
 
 It is a Windows app: one window to run the event from, one window for the TV.
 Phones need nothing installed; they open a web page the app serves on your
@@ -17,7 +27,7 @@ local network.
 
 ## Install and run
 
-1. Download `MTG_Display_Setup_2.0.0.exe` from Releases when available.
+1. Download `MTG_Display_Setup_2.1.0.exe` from Releases when available.
 2. Run Setup and approve the Windows administrator prompt.
 3. Leave **Allow phones on this local network to connect** selected. A desktop shortcut is optional.
 4. Open **MTG Display** from Start. The operator window and the scoreboard open.
@@ -39,7 +49,7 @@ Apps > Installed apps > MTG Display**. Uninstall removes the installed app,
 shortcuts, and installer-created firewall rule. Saved matches in Local AppData
 are retained.
 
-**Upgrading from 1.x** (the Python version): run the 2.0.0 Setup over it. Your
+**Upgrading from 1.x** (the Python version) or 2.0: run the new Setup over it. Your
 matches carry over (same save file), phones use the same addresses, and an OBS
 overlay reading `/api/state` keeps working.
 
@@ -53,25 +63,128 @@ overlay reading `/api/state` keeps working.
 
 | Where | What it does |
 | --- | --- |
-| Top bar | Shows the address phones use, and switches between **Magic · 20** and **Yu-Gi-Oh · 8000** (sets every match to the new starting life, after a confirmation) |
+| Top bar | The app's version and the address phones use |
+| **Life counters · Tournament · Rules** | The three things you can work on. They only change what *you* see; what the room sees is chosen in the Scoreboard bar at the bottom |
+| **Game** (top right) | **Magic · 20**, **Commander · 40**, **2-Headed Giant · 30**, **Kings · 20** or **Yu-Gi-Oh · 8000**. Switching sets every match to the new starting life, after a confirmation |
 | **Matches** (left) | All 20 matches with names and life. Click one to work on it. **Hide** / **Show** takes a match off or back on the scoreboard; the rest close ranks so there are no empty slots. **Show all** brings every match back |
-| The picked match (right) | Match title, both names, and life: the big −/+ buttons (hold to repeat) or click the number and type an exact total. **Reset life** resets this match. Each player's QR code and link are here too |
-| **Scoreboard** (bottom right) | Open or close the scoreboard window, full screen, previous / next page, change page by itself every 15, 30 or 60 seconds, **Reset life on this page**, **Hide this page** (for a finished round) |
-| **Reset everything…** | Clears every title, name and life total and shows all matches |
+| The picked match (right) | Match title, names, and life: the big −/+ buttons (hold to repeat) or click the number and type an exact total. **Reset life** resets this match. Each player's QR code and link are here too |
+| **Scoreboard** (bottom) | Open or close the scoreboard window, full screen, **Showing: Life counters / Tournament / Rules**, previous / next page, change page by itself every 15, 30 or 60 seconds, **Reset life on this page**, **Hide this page** (for a finished round). While a rules sheet is on the screen a **Back to life counters** (or **Back to the tournament**) button is here, whichever tab you are on |
+| **Reset everything…** | Clears every title, name and life total, shows all matches and ends a tournament |
 
 Buttons are sized for a touch screen as well as a mouse. Changes made on phones
 show up here within a moment, and the other way round.
 
+### Commander
+
+Pick **Commander · 40** as the game. Each table then seats two, three or four
+players (the **Players** buttons above the table), everyone starts at 40, and
+three tables fit on a scoreboard page.
+
+<img src="docs/operator-commander.png" alt="A Commander table in the operator window: four players with life and commander damage" width="820">
+
+Commander damage is counted per opponent: on a player's card (or their phone),
+the **+** beside an opponent's name adds one damage from that commander and
+takes one life as well. At 21 from one commander, or at 0 life, the player is
+shown as **OUT** on the scoreboard. **−** takes a mistake back.
+
+![A Commander scoreboard page: three tables of up to four players](docs/board-commander.png)
+
+### Two-Headed Giant
+
+Pick **2-Headed Giant · 30**. Each table seats two teams of two. A team has
+**one** life total, starting at 30: whichever head presses a button, on a phone
+or in the operator window, the team's total changes. The scoreboard shows the
+first team's two heads on top with their life, and the other team below; three
+tables fit on a page. At 0 the other team is shown as the winner.
+
+![Two-Headed Giant on the scoreboard: two heads a side sharing one life total](docs/board-giant.png)
+
+### Kings
+
+Pick **Kings · 20** for the three-against-three game also known as Emperor.
+Each table seats two teams of a **king** and two **lords**; everyone has their
+own life total and starts at 20. Players 1 to 3 are the first team (player 1 is
+its king), players 4 to 6 the second (player 4 is its king).
+
+![Kings on the scoreboard: each king behind his two lords, the front line between the teams](docs/board-kings.png)
+
+The scoreboard draws the table the way it is played: the first king on top
+with his two lords below him, the front line, then the other team's lords with
+their king at the bottom. Two tables fit on a page. The lords are the front
+line: they can attack either enemy lord, and a king cannot be attacked while
+one of his lords is still in the game. The app keeps track of that for you:
+
+- a king shows **Shielded by the lords** until both of his lords are at 0;
+- then he shows **Open to attack** in red;
+- a player at 0 is greyed out as **Out**, and when a king falls his whole team
+  is shown as **Defeated** and the other king as the winner.
+
+<img src="docs/operator-kings.png" alt="A Kings table in the operator window: each king between his two lords" width="820">
+
+The shield is a reminder, not a lock: you can still change a shielded king's
+life (for a spell, say), since tables differ on what a shield stops. The Kings
+rules sheet lists the points to agree on before you start.
+
+### Tournaments
+
+For two-player Magic or Yu-Gi-Oh. Open the **Tournament** tab, type or paste
+the players (one name a line, 2 to 40), and choose:
+
+- **Swiss rounds + top cut** — the usual store and regional format for both
+  games. Everybody plays every round against someone with a similar record
+  (3 points a win, 1 a draw), nobody plays the same opponent twice, and with an
+  odd number one player a round sits out with a win. After the rounds the top
+  2, 4 or 8 go into a knockout bracket (or pick **None** and the standings
+  decide). **Usual number** of rounds is 3 for up to 8 players, 4 for up to
+  16, 5 for up to 32, 6 above that.
+- **Knockout bracket only** — for a small night. Seeded at random or in the
+  order typed; empty places become byes.
+
+**Start tournament** seats round one: each pairing gets a table (table 1, 2, …)
+with the players' names and fresh life totals, and the other tables are hidden.
+Players scan their table's QR codes as usual. When a match finishes, click the
+games won (2–0, 2–1, …) on its row; when every row has a result, **Start round
+N** seats the next one. Ties in the standings are broken by opponents' match
+win percentage, then game win percentage. **Drop** takes a player who has left
+out of later pairings.
+
+<img src="docs/operator-tournament.png" alt="The Tournament tab: results for each table and the standings" width="820">
+
+Choose **Showing: Tournament** to put the pairings and standings, or the
+bracket, on the scoreboard; **Life counters** brings the tables back.
+
+![The bracket on the scoreboard](docs/board-bracket.png)
+
+A tournament is saved with the matches, so closing the app does not lose it.
+Commander, Two-Headed Giant and Kings have no tournament mode.
+
+### Rules
+
+The **Rules** tab has a one-page sheet for **Magic: Standard play**, **Magic:
+Commander**, **Two-Headed Giant**, **Kings** and **Yu-Gi-Oh!**: deck building, starting a game, the turn,
+winning, and tournament basics. Read it in the operator window, or press
+**Show on the scoreboard** to put it on the big screen. The **Back to life
+counters** button (Rules tab and Scoreboard bar) always returns the screen to
+what it was showing before. Players can open the same sheets on their phone
+with the **Rules** button on the counter page.
+
+![A rules sheet on the scoreboard](docs/board-rules.png)
+
+The sheets are short reminders written for this app, not the official rules;
+the text is in `web/rules.json` if you want to change it for your store.
+
 ### The scoreboard window
 
-Shows five matches at a time, scaled as one piece to whatever the window or TV
+Shows five matches at a time (three Commander or Two-Headed Giant tables, two
+Kings tables), scaled as one piece to whatever the window or TV
 is, from 720p to 4K. Each player gets a QR code linking to their own phone
 counter. Low totals turn red, so a table in trouble is visible from across the
 room.
 
 Drag the scoreboard to the TV or projector, then press **Full screen** in the
 operator window (or F11, or double-click the scoreboard). Esc leaves full
-screen; the arrow keys turn pages.
+screen; the arrow keys turn pages; L, T and R switch between life counters,
+tournament and rules.
 
 **Switching games changes the whole scoreboard**, backdrop included, and resets
 every total to the new starting life:
@@ -81,11 +194,24 @@ every total to the new starting life:
 ### Phones
 
 A player scans their QR code, or types the address shown under **Phone
-counter**, and gets their life total with −5 / −1 / +1 / +5, their name, and a
-reset for their match. Phones must be on the same Wi-Fi as the PC.
+counter**, and gets their own life total with buttons that fit the game (−5 /
+−1 / +1 / +5, or −1000 / −100 / +100 / +1000 for Yu-Gi-Oh), their name, their
+opponents' totals, a reset for the table and the rules. Tap the number to type
+an exact total. In Commander the page also counts commander damage from each
+opponent; in Two-Headed Giant it shows the team's shared life; in Kings it
+shows whether you are a king or a lord, your team, and whether each king is
+shielded. Phones must be on the same Wi-Fi as the PC.
 
-The scoreboard is also still available as a web page at the phone address
-(`http://<pc-address>:8080/`), for a second screen driven by another computer.
+The pages look like the app and show its version at the bottom.
+
+### A second screen in a browser
+
+`http://<pc-address>:8080/` is the scoreboard as a web page, for a second
+screen driven by another computer. It follows the app's scoreboard window:
+the same page of life counters, the tournament or the rules sheet, whichever
+is showing. It only shows; matches are run from the app and the phones (the old
+web operator page is gone). It needs no internet: fonts and QR codes come from
+the app.
 
 **Match state is saved automatically** to
 `%LOCALAPPDATA%\MTG_Display\state.json`. Delete that file to wipe everything.
@@ -176,10 +302,6 @@ check with `netsh interface ipv4 show excludedportrange protocol=tcp`.
 **QR codes point at the wrong address**
 Start with `--ip` and the PC's address on the Wi-Fi the phones use.
 
-**QR codes are blank on the web-page scoreboard**
-Only that page draws them through `api.qrserver.com`, so it needs internet. The
-app's own scoreboard window draws its codes itself and works offline.
-
 **SmartScreen warns about Setup**
 It is unsigned. Click "More info" then "Run anyway", or build from source instead.
 
@@ -189,11 +311,11 @@ It is unsigned. Click "More info" then "Run anyway", or build from source instea
 
 | path | what it is |
 | --- | --- |
-| `src/MtgDisplay.Core` | match state, save file, LAN address ranking and the small web server for phones and OBS (no UI) |
+| `src/MtgDisplay.Core` | match state, tournaments (pairings, standings, bracket), rules sheets, save file, LAN address ranking and the small web server for phones and OBS (no UI) |
 | `src/MtgDisplay.App` | the Windows app (WPF): operator window, scoreboard window, QR codes |
 | `tests/MtgDisplay.Tests` | tests for the state rules, the save file and every web route |
 | `tests/MtgDisplay.App.Tests` | tests that press the operator window's buttons and check the matches and the scoreboard |
-| `web/` | pages served to phones and browsers: `match.*` is the phone counter (`/match/<n>/player/<1\|2>`), `index.html` + `script.js` the web-page scoreboard, `Pictures/` the two backdrops. Carried inside the exe |
+| `web/` | pages served to phones and browsers: `match.*` is the phone counter (`/match/<n>/player/<1–6>`), `index.html` + `script.js` the web-page scoreboard, `rules.*` the rules sheets (`rules.json` is their text), `Pictures/` the two backdrops. Carried inside the exe |
 | `installer/MTG_Display.iss` | setup, shortcuts, firewall rule and uninstall |
 | `scripts/build_windows.ps1` | tests, application and installer build |
 | `Icons/` | app icons; `MTG_Cards.ico` is the one the build uses |
@@ -203,7 +325,14 @@ It is unsigned. Click "More info" then "Run anyway", or build from source instea
 
 The JSON that phones and OBS read (`lifeMode`, `matches[title, hidden,
 players[name, life]]`) and the `/api/...` routes are unchanged from 1.x; keep
-them that way.
+them that way. Newer things only add to it: in Commander a match also has
+`seats` and each player `commanderDamage` and `out`; in Two-Headed Giant and
+Kings a match has `seats` and `loser` (0, or the team that has lost) and each
+player `team`, `out` and, in Kings, `role` (`king` or `lord`) and for a king
+`protected`; a running tournament adds a
+`tournament` object; `GET /api/board` is the state plus what the scoreboard is
+showing and the standings (what the web-page scoreboard reads);
+`POST /api/match/<n>/commander-damage` takes `{player, from, delta}`.
 
 ---
 

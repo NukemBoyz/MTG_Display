@@ -217,4 +217,214 @@ public class WindowTests : IClassFixture<WindowThread>
         Assert.Equal("PAGE 2 OF 4", _ui.Get(() => ((TextBlock)board.FindName("PageText")).Text));
         _ui.Do(() => board.Close());
     }
+
+    // ---------------------------------------------------------------- 2.1: Commander, tournaments, rules
+
+    private static IEnumerable<DependencyObject> Walk(DependencyObject root)
+    {
+        foreach (object child in LogicalTreeHelper.GetChildren(root))
+        {
+            if (child is not DependencyObject found) continue;
+            yield return found;
+            foreach (var deeper in Walk(found)) yield return deeper;
+        }
+    }
+
+    /// <summary>The controls of one kind inside a named panel, as they are now (the rows are rebuilt after changes).</summary>
+    private List<T> Inside<T>(string panel, Func<T, bool>? which = null) where T : DependencyObject =>
+        _ui.Get(() => Walk(Find<DependencyObject>(panel)).OfType<T>().Where(found => which == null || which(found)).ToList());
+
+    private void Click(ButtonBase button) => _ui.Do(() =>
+    {
+        if (button is ToggleButton toggle) toggle.IsChecked = true;
+        button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+    });
+
+    private void Report(int pairing, int wins1, int wins2) => Click(Inside<RadioButton>("PairingRows", b => (string)b.Tag == $"{pairing}:{wins1}:{wins2}")[0]);
+    private Visibility Shown(FrameworkElement owner, string name) => _ui.Get(() => ((FrameworkElement)owner.FindName(name)).Visibility);
+
+    [Fact]
+    public void Commander_tables_seat_four_at_forty_and_count_commander_damage()
+    {
+        Choose("CommanderButton");
+        Assert.Equal(new[] { "Switch to Commander?" }, _asked);
+        var state = _store.Snapshot();
+        Assert.Equal(("commander", 4, 40), (state.LifeMode, state.SeatsAt(0), state.Matches[0].Players[3].Life));
+        Assert.Equal((Visibility.Visible, Visibility.Collapsed), (Shown(_window, "PodPanel"), Shown(_window, "DuelPanel")));
+        Assert.Equal("Page 1 of 7", Text("PageText"));                 // three tables to a page
+
+        // Player 1's first "+" is commander damage from player 2: it comes off life as well.
+        var plus = Inside<RepeatButton>("PodPanel", b => (string)b.Content == "+")[0];
+        Click(plus); Click(plus);
+        Assert.Equal((38, 2), (Match(0).Players[0].Life, Match(0).Players[0].CommanderDamage[1]));
+        Click(Inside<RepeatButton>("PodPanel", b => (string)b.Content == "−5")[0]);
+        Assert.Equal(33, Match(0).Players[0].Life);
+
+        Choose("Seats3");
+        Assert.Equal(3, _store.Snapshot().SeatsAt(0));
+        ScoreboardWindow board = null!;
+        _ui.Do(() => board = new ScoreboardWindow(_model));
+        var cards = _ui.Get(() => ((ItemsControl)board.FindName("Cards")).Items.Cast<MatchCard>().ToList());
+        Assert.Equal((3, 3, 4, 2), (cards.Count, cards[0].Players.Count, cards[1].Players.Count, cards[0].Columns));
+        Assert.Equal(("33", "Cmd damage\nPlayer 2 2"), (cards[0].Players[0].Life, cards[0].Players[0].Detail));
+
+        for (int i = 0; i < 19; i++) _store.AdjustCommanderDamage(0, 2, 1, 1);
+        _ui.Do(() => { });
+        Assert.Equal((1.0, ""), (cards[0].Players[1].Opacity, cards[0].Players[1].Detail.Replace("Cmd damage\nPlayer 1 19", "")));
+        _store.AdjustCommanderDamage(0, 2, 1, 2);                      // 21 from one commander: out, whatever the life total
+        _ui.Do(() => { });
+        Assert.Equal(("OUT", 0.4, "19"), (cards[0].Players[1].Detail, cards[0].Players[1].Opacity, cards[0].Players[1].Life));
+        _ui.Do(() => board.Close());
+    }
+
+    [Fact]
+    public void A_tournament_runs_from_the_player_list_to_the_champion()
+    {
+        Choose("TabTournament");
+        Assert.Equal((Visibility.Visible, Visibility.Collapsed), (Shown(_window, "TournamentSetup"), Shown(_window, "TournamentRunning")));
+        Assert.False(_ui.Get(() => Find<Button>("StartTournamentButton").IsEnabled));
+        _ui.Do(() => Find<TextBox>("PlayersBox").Text = "Ava\nBen\nCarmen\nDev\nElena\nFelix\nGus\nHana\n\n");
+        Assert.Contains("8 players", Text("PlayerCountText"));
+        Choose("Rounds2"); Choose("Cut2");
+        Press("StartTournamentButton");
+
+        var t = _store.Snapshot().Tournament!;
+        Assert.Equal((8, Tournament.PhaseSwiss, 4), (t.Players.Count, t.Phase, t.Rounds[0].Pairings.Count));
+        Assert.Equal((Visibility.Collapsed, Visibility.Visible), (Shown(_window, "TournamentSetup"), Shown(_window, "TournamentRunning")));
+        Assert.Equal(4, Paging.Visible(_store.Snapshot()).Count);      // four tables seated, the other sixteen hidden
+        Assert.Equal(("Round 1", t.NameOf(t.Rounds[0].Pairings[0].P1)), (Match(0).Title, Match(0).Players[0].Name));
+        Assert.False(_ui.Get(() => Find<Button>("AdvanceButton").IsEnabled));
+        Assert.False(_ui.Get(() => Find<RadioButton>("CommanderButton").IsEnabled));
+
+        for (int i = 0; i < 4; i++) Report(i, 2, 0);
+        Assert.True(_ui.Get(() => Find<Button>("AdvanceButton").IsEnabled));
+        Assert.Equal("Start round 2", Text("AdvanceButton"));
+        Press("AdvanceButton");
+        Assert.Equal(2, _store.Snapshot().Tournament!.Rounds.Count);
+        for (int i = 0; i < 4; i++) Report(i, 1, 2);
+
+        Assert.Equal("Start the final", Text("AdvanceButton"));
+        Press("AdvanceButton");
+        t = _store.Snapshot().Tournament!;
+        Assert.Equal((Tournament.PhaseBracket, 1, "Final", 1), (t.Phase, t.Bracket[0].Pairings.Count, Match(0).Title, Paging.Visible(_store.Snapshot()).Count));
+        Assert.Empty(Inside<RadioButton>("PairingRows", b => (string)b.Content == "Draw"));   // a final needs a winner
+
+        Choose("ViewTournament");
+        Assert.Equal((DisplaySnapshot.Tournament, DisplaySnapshot.Tournament), (_model.View, _model.Display.Current.View));
+        ScoreboardWindow board = null!;
+        _ui.Do(() => board = new ScoreboardWindow(_model));
+        Assert.Equal((Visibility.Visible, Visibility.Collapsed), (Shown(board, "TournamentView"), Shown(board, "LifeView")));
+        Assert.True(_ui.Get(() => ((Canvas)board.FindName("TournamentView")).Children.Count) > 1);
+        Assert.Equal("FINAL", _ui.Get(() => ((TextBlock)board.FindName("StageText")).Text));
+
+        Report(0, 2, 1);
+        Assert.Equal("Finish the tournament", Text("AdvanceButton"));
+        Press("AdvanceButton");
+        t = _store.Snapshot().Tournament!;
+        Assert.Equal((Tournament.PhaseDone, t.Bracket[0].Pairings[0].P1), (t.Phase, t.Champion));
+        Assert.Equal("CHAMPION: " + t.NameOf(t.Champion).ToUpperInvariant(), _ui.Get(() => ((TextBlock)board.FindName("StageText")).Text));
+
+        Press("EndTournamentButton");
+        Assert.Contains("End the tournament?", _asked);
+        Assert.Null(_store.Snapshot().Tournament);
+        Assert.Equal(DisplaySnapshot.Life, _model.View);               // nothing left to show: back to the life counters
+        Assert.Equal((Visibility.Visible, Visibility.Visible), (Shown(board, "LifeView"), Shown(_window, "TournamentSetup")));
+        _ui.Do(() => board.Close());
+    }
+
+    [Fact]
+    public void A_rules_sheet_goes_on_the_scoreboard_and_one_button_brings_the_life_counters_back()
+    {
+        ScoreboardWindow board = null!;
+        _ui.Do(() => board = new ScoreboardWindow(_model));
+        Choose("TabRules");
+        Choose("RulesCommander");
+        Assert.Equal("Magic: Commander", Text("RulesTitle"));
+        Assert.Equal((DisplaySnapshot.Life, Visibility.Collapsed), (_model.View, Shown(_window, "BackButton")));   // reading them does not change the screen
+
+        Press("RulesShowButton");
+        Assert.Equal((DisplaySnapshot.RulesView, "commander"), (_model.View, _model.Display.Current.Rules));
+        Assert.Equal((Visibility.Visible, Visibility.Collapsed), (Shown(board, "RulesView"), Shown(board, "LifeView")));
+        Assert.Equal("MAGIC: COMMANDER", _ui.Get(() => ((TextBlock)board.FindName("PageText")).Text));
+        Assert.Equal(6, _ui.Get(() => ((Panel)board.FindName("RulesBody")).Children.Count));
+        Assert.Equal((Visibility.Visible, "Back to life counters"), (Shown(_window, "BackButton"), Text("BackButton")));
+
+        Choose("RulesYugioh");                                         // another sheet while showing: the screen follows
+        Assert.Equal("YU-GI-OH!", _ui.Get(() => ((TextBlock)board.FindName("PageText")).Text));
+
+        Press("BackButton");
+        Assert.Equal((DisplaySnapshot.Life, DisplaySnapshot.Life), (_model.View, _model.Display.Current.View));
+        Assert.Equal((Visibility.Visible, Visibility.Collapsed, Visibility.Collapsed), (Shown(board, "LifeView"), Shown(board, "RulesView"), Shown(_window, "BackButton")));
+        _ui.Do(() => board.Close());
+    }
+
+    // ---------------------------------------------------------------- team games
+
+    private List<MatchCard> Cards(ScoreboardWindow board) => _ui.Get(() => ((ItemsControl)board.FindName("Cards")).Items.Cast<MatchCard>().ToList());
+    private bool Draws(ScoreboardWindow board, string template) =>
+        _ui.Get(() => ReferenceEquals(((ItemsControl)board.FindName("Cards")).ItemTemplate, board.FindResource(template)));
+
+    [Fact]
+    public void Two_headed_giant_seats_two_heads_a_side_that_share_one_life_total()
+    {
+        Choose("GiantButton");
+        Assert.Equal(new[] { "Switch to Two-Headed Giant?" }, _asked);
+        Assert.Equal((Visibility.Visible, Visibility.Collapsed, Visibility.Collapsed), (Shown(_window, "PodPanel"), Shown(_window, "DuelPanel"), Shown(_window, "SeatsPanel")));
+        Assert.Equal(("giant", "Page 1 of 7"), (_model.RulesSheet, Text("PageText")));
+
+        Click(Inside<RepeatButton>("PodPanel", b => (string)b.Content == "−5")[0]);      // the first head: the whole team loses 5
+        Assert.Equal(new[] { 25, 25, 30, 30 }, Match(0).Players.Take(4).Select(p => p.Life));
+        var row = _ui.Get(() => (MatchRow)Find<ListBox>("MatchList").Items[0]);
+        Assert.Equal(("Player 1 & Player 2  vs  Player 3 & Player 4", "25 – 30"), (row.Names, row.Life));
+
+        ScoreboardWindow board = null!;
+        _ui.Do(() => board = new ScoreboardWindow(_model));
+        var cards = Cards(board);
+        Assert.True(Draws(board, "GiantCardTemplate"));
+        Assert.Equal((3, 4, "VS", "25"), (cards.Count, cards[0].Players.Count, cards[0].Middle, cards[0].Players[1].Life));
+        Assert.NotSame(cards[0].Players[0].Edge, cards[0].Players[2].Edge);              // the two teams have their own colour
+
+        _store.SetLife(0, 4, 0);
+        _ui.Do(() => { });
+        Assert.Equal(("PLAYER 1 & PLAYER 2 WIN", 0.35, 1.0), (cards[0].Middle, cards[0].Players[2].Opacity, cards[0].Players[0].Opacity));
+        _ui.Do(() => board.Close());
+    }
+
+    [Fact]
+    public void Kings_puts_each_king_behind_two_lords_and_shows_when_the_front_line_is_gone()
+    {
+        Choose("KingsButton");
+        Assert.Equal(new[] { "Switch to Kings?" }, _asked);
+        Assert.Equal((6, "Page 1 of 10", 3), (_store.Snapshot().SeatsAt(0), Text("PageText"), _ui.Get(() => Find<UniformGrid>("PodPanel").Columns)));
+        Assert.False(_ui.Get(() => Find<Button>("StartTournamentButton").IsEnabled));
+
+        // The king sits between his lords, so the first card in the window is a lord (player 2).
+        Click(Inside<RepeatButton>("PodPanel", b => (string)b.Content == "−5")[0]);
+        Assert.Equal((20, 15), (Match(0).Players[0].Life, Match(0).Players[1].Life));
+        var row = _ui.Get(() => (MatchRow)Find<ListBox>("MatchList").Items[0]);
+        Assert.Equal(("King Player 1  vs  King Player 4", "20 – 20"), (row.Names, row.Life));
+
+        ScoreboardWindow board = null!;
+        _ui.Do(() => board = new ScoreboardWindow(_model));
+        var cards = Cards(board);
+        Assert.True(Draws(board, "KingsCardTemplate"));
+        Assert.Equal((2, 6, "⚔  FRONT LINE  ⚔"), (cards.Count, cards[0].Players.Count, cards[0].Middle));
+        Assert.Equal(("♛ KING", "SHIELDED BY THE LORDS", "LORD", ""), (cards[0].Players[3].Role, cards[0].Players[3].Detail, cards[0].Players[4].Role, cards[0].Players[4].Detail));
+
+        _store.SetLife(0, 5, 0);
+        _ui.Do(() => { });
+        Assert.Equal(("OUT", 0.35, "SHIELDED BY THE LORDS"), (cards[0].Players[4].Detail, cards[0].Players[4].Opacity, cards[0].Players[3].Detail));
+        _store.SetLife(0, 6, -2);                                    // both lords down: the king can be attacked
+        _ui.Do(() => { });
+        Assert.Equal(("OPEN TO ATTACK", 1.0), (cards[0].Players[3].Detail, cards[0].Players[3].Opacity));
+
+        _store.SetLife(0, 4, 0);                                     // the king falls and his team with him
+        _ui.Do(() => { });
+        Assert.Equal(("♛  KING PLAYER 1 WINS  ♛", "VICTORY", "DEFEATED", 0.35), (cards[0].Middle, cards[0].Players[0].Detail, cards[0].Players[3].Detail, cards[0].Players[3].Opacity));
+
+        Choose("MagicButton");                                       // back to a duel: the usual cards again
+        Assert.True(Draws(board, "CardTemplate"));
+        Assert.Equal((5, 2), (Cards(board).Count, Cards(board)[0].Players.Count));
+        _ui.Do(() => board.Close());
+    }
 }

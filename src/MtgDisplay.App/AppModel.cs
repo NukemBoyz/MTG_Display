@@ -35,6 +35,11 @@ public static class MatchColors
     public static Color Qr(int match) => Themes[match % Themes.Length].Qr;
     public static Brush AccentBrush(int match) => Brushes[match % Brushes.Length];
 
+    /// <summary>Team games: the first team (top of the scoreboard) is blue, the second (bottom) red.</summary>
+    public static Color TeamColor(int team) => Themes[team == 2 ? 1 : 0].Accent;
+    public static Color TeamQr(int team) => Themes[team == 2 ? 1 : 0].Qr;
+    public static Brush TeamBrush(int team) => Brushes[team == 2 ? 1 : 0];
+
     public static Brush Frozen(Color color)
     {
         var brush = new SolidColorBrush(color);
@@ -65,15 +70,30 @@ public sealed class AppModel
     /// <summary>Seconds between automatic page changes; 0 is off.</summary>
     public int CycleSeconds { get; private set; }
 
-    /// <summary>Raised on the window thread after matches, page or auto cycle changed.</summary>
+    /// <summary>What the scoreboard shows: life counters, the tournament or a rules sheet.</summary>
+    public string View { get; private set; } = DisplaySnapshot.Life;
+
+    /// <summary>The rules sheet picked in the Rules tab ("mtg", "commander", "yugioh").</summary>
+    public string RulesSheet { get; private set; }
+
+    /// <summary>Where "Back" goes from the rules: the view that was showing before them.</summary>
+    public string ViewBeforeRules { get; private set; } = DisplaySnapshot.Life;
+
+    /// <summary>The same choices, where the web server reads them for the web-page scoreboard.</summary>
+    public DisplayState Display { get; }
+
+    /// <summary>Raised on the window thread after matches, tournament, view, page or auto cycle changed.</summary>
     public event Action? Updated;
 
-    public AppModel(StateStore store, string lanIp, int port)
+    public AppModel(StateStore store, string lanIp, int port, DisplayState? display = null)
     {
+        Display = display ?? new DisplayState();
         Store = store;
         LanIp = lanIp;
         Port = port;
         State = store.Snapshot();
+        RulesSheet = Rules.SheetFor(State.LifeMode);
+        Publish();
         _cycle.Tick += (_, _) => NextPage();
         store.Changed += () =>
         {
@@ -86,8 +106,40 @@ public sealed class AppModel
         Interlocked.Exchange(ref _refreshQueued, 0);
         State = Store.Snapshot();
         Page = Paging.ClampPage(State, Page);
+        if (State.Tournament == null)       // ended: nothing to show there any more
+        {
+            if (View == DisplaySnapshot.Tournament) View = DisplaySnapshot.Life;
+            ViewBeforeRules = DisplaySnapshot.Life;
+        }
+        Changed();
+    }
+
+    private void Publish() => Display.Current = new DisplaySnapshot(View, RulesSheet, Page, CycleSeconds);
+
+    private void Changed()
+    {
+        Publish();
         Updated?.Invoke();
     }
+
+    /// <summary>Switches the scoreboard between life counters, the tournament and the rules.</summary>
+    public void SetView(string view)
+    {
+        if (view == DisplaySnapshot.Tournament && State.Tournament == null) view = DisplaySnapshot.Life;
+        if (view == DisplaySnapshot.RulesView && View != DisplaySnapshot.RulesView) ViewBeforeRules = View;
+        View = view is DisplaySnapshot.Tournament or DisplaySnapshot.RulesView ? view : DisplaySnapshot.Life;
+        Changed();
+    }
+
+    /// <summary>Picks a rules sheet; the scoreboard changes with it when it is showing rules.</summary>
+    public void PickRules(string sheet)
+    {
+        RulesSheet = Rules.Sheet(sheet)?.Id ?? RulesSheet;
+        Changed();
+    }
+
+    /// <summary>From the rules back to what was on the scoreboard before them.</summary>
+    public void BackFromRules() => SetView(ViewBeforeRules);
 
     public int PageCount => Paging.PageCount(State);
     public List<int> PageMatches => Paging.PageIndexes(State, Page);
@@ -97,7 +149,7 @@ public sealed class AppModel
         int count = PageCount;
         Page = ((page % count) + count) % count;
         if (_cycle.IsEnabled) { _cycle.Stop(); _cycle.Start(); }   // a manual change gives the new page its full time
-        Updated?.Invoke();
+        Changed();
     }
 
     public void NextPage() => SetPage(Page + 1);
@@ -112,12 +164,12 @@ public sealed class AppModel
             _cycle.Interval = TimeSpan.FromSeconds(CycleSeconds);
             _cycle.Start();
         }
-        Updated?.Invoke();
+        Changed();
     }
 
     public string PlayerUrl(int match, int player) => $"{Origin}/match/{match + 1}/player/{player}";
 
-    /// <summary>Small and big life steps for the game being played: 1 and 5 for Magic, 100 and 1000 for Yu-Gi-Oh.</summary>
+    /// <summary>Small and big life steps for the game being played: 1 and 5 for Magic and Commander, 100 and 1000 for Yu-Gi-Oh.</summary>
     public (int Small, int Big) Steps => State.LifeMode == GameState.YuGiOh ? (100, 1000) : (1, 5);
 
     /// <summary>Red at half the starting life or less, green at one and a half times or more.</summary>
@@ -128,6 +180,9 @@ public sealed class AppModel
         if (life * 2 >= start * 3) return High;
         return normal;
     }
+
+    /// <summary>The colour of a life total that is low, and of commander damage that is lethal.</summary>
+    public static Brush LowBrush => Low;
 
     private static readonly Brush Low = MatchColors.Frozen(Color.FromRgb(0xFF, 0x5C, 0x5C));
     private static readonly Brush High = MatchColors.Frozen(Color.FromRgb(0x3D, 0xDC, 0x84));
@@ -156,12 +211,31 @@ public sealed class MatchRow : Observable
         Accent = MatchColors.AccentBrush(index);
     }
 
-    public void Update(MatchState match, bool onPage)
+    public void Update(GameState state, bool onPage)
     {
-        Names = $"{match.Players[0].Name}  vs  {match.Players[1].Name}";
+        var match = state.Matches[Index];
+        var players = match.Players.Take(state.SeatsAt(Index)).ToList();
+        string lives;
+        if (state.LifeMode == GameState.Giant)
+        {
+            // Two teams of two with one life total each.
+            Names = $"{players[0].Name} & {players[1].Name}  vs  {players[2].Name} & {players[3].Name}";
+            lives = $"{players[0].Life} – {players[2].Life}";
+        }
+        else if (state.LifeMode == GameState.Kings)
+        {
+            // A team goes by its king.
+            Names = $"King {players[0].Name}  vs  King {players[3].Name}";
+            lives = $"{players[0].Life} – {players[3].Life}";
+        }
+        else
+        {
+            Names = string.Join(players.Count > 2 ? "  ·  " : "  vs  ", players.Select(p => p.Name));
+            lives = string.Join(" – ", players.Select(p => p.Life));
+        }
         string title = GameState.IsDefaultTitle(match.Title, Index) ? $"Match {Index + 1}" : match.Title;
         Sub = match.Hidden ? title + "  ·  hidden" : onPage ? title + "  ·  on screen now" : title;
-        Life = $"{match.Players[0].Life} – {match.Players[1].Life}";
+        Life = lives;
         Shown = !match.Hidden;
         OnPage = onPage;
         Toggle = match.Hidden ? "Show" : "Hide";

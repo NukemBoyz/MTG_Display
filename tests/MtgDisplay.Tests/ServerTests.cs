@@ -106,7 +106,7 @@ public class ServerTests : IDisposable
 
     [Theory]
     [InlineData("/match/21")]
-    [InlineData("/match/1/player/3")]
+    [InlineData("/match/1/player/7")]
     [InlineData("/missing.html")]
     [InlineData("/%2e%2e/secret.txt")]
     public async Task Anything_else_is_not_served(string path)

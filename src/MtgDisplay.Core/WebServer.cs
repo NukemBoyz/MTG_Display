@@ -16,10 +16,12 @@ public sealed class WebServer : IDisposable
 {
     private const int MaxHeaderBytes = 16 * 1024;
     private const int MaxBodyBytes = 1024 * 1024;
-    private static readonly Regex MatchPage = new(@"^/match/(\d+)(/player/[12])?$", RegexOptions.CultureInvariant);
-    private static readonly Regex MatchApi = new(@"^/api/match/(\d+)/(adjust|set-life|names|reset)$", RegexOptions.CultureInvariant);
+    private static readonly Regex MatchPage = new(@"^/match/(\d+)(/player/[1-6])?$", RegexOptions.CultureInvariant);
+    private static readonly Regex QrPage = new(@"^/qr/match/(\d+)/player/([1-6])\.svg$", RegexOptions.CultureInvariant);
+    private static readonly Regex MatchApi = new(@"^/api/match/(\d+)/(adjust|set-life|names|reset|commander-damage)$", RegexOptions.CultureInvariant);
 
     private readonly StateStore _store;
+    private readonly DisplayState _display;
     private readonly Func<string> _lanIp;
     private readonly IPAddress _bind;
     private readonly CancellationTokenSource _stop = new();
@@ -29,9 +31,11 @@ public sealed class WebServer : IDisposable
 
     /// <param name="port">0 lets Windows pick a free one (tests).</param>
     /// <param name="lanIp">The address to hand out in QR codes.</param>
-    public WebServer(StateStore store, int port, Func<string>? lanIp = null, IPAddress? bind = null)
+    /// <param name="display">What the app's scoreboard is showing, so the web-page scoreboard can follow it.</param>
+    public WebServer(StateStore store, int port, Func<string>? lanIp = null, IPAddress? bind = null, DisplayState? display = null)
     {
         _store = store;
+        _display = display ?? new DisplayState();
         Port = port;
         _lanIp = lanIp ?? (() => LanAddress.Best());
         _bind = bind ?? IPAddress.Any;
@@ -175,6 +179,8 @@ public sealed class WebServer : IDisposable
         // life totals here. Read-only; the POST routes that change a match do not get the header.
         if (path == "/api/state") return Json(_store.Snapshot(), cors: true);
 
+        if (path == "/api/board") return Board();
+
         if (path == "/api/server-info")
         {
             string ip = _lanIp();
@@ -199,11 +205,69 @@ public sealed class WebServer : IDisposable
             return new Response(200, "application/json", buffer.ToArray());
         }
 
+        // The QR code that opens a player's phone counter, for the web-page scoreboard.
+        var qr = QrPage.Match(path);
+        if (qr.Success)
+        {
+            int table = MatchIndex(qr.Groups[1].Value);
+            if (table < 0) return NotFound();
+            // Team games colour a code by its team (blue above, red below), the other games by table.
+            int team = GameState.TeamOf(_store.Snapshot().LifeMode, qr.Groups[2].Value[0] - '1');
+            return new Response(200, "image/svg+xml",
+                QrSvg.For($"http://{_lanIp()}:{Port}/match/{table + 1}/player/{qr.Groups[2].Value}", QrSvg.ColorFor(team == 0 ? table : team - 1)));
+        }
+
         if (path == "/") return File("index.html");
         var page = MatchPage.Match(path);
         if (page.Success) return MatchIndex(page.Groups[1].Value) >= 0 ? File("match.html") : NotFound();
         if (path.Split('/').Contains("..")) return Json(400, "{\"error\": \"bad path\"}");
         return File(path.TrimStart('/'));
+    }
+
+    /// <summary>
+    /// Everything the web-page scoreboard needs in one read: the matches, what the app's scoreboard is showing
+    /// (view, page, rules sheet) and the tournament standings worked out here so the page does not redo the sums.
+    /// </summary>
+    private Response Board()
+    {
+        var state = _store.Snapshot();
+        var display = _display.Current;
+        int page = Paging.ClampPage(state, display.Page);
+        using var buffer = new MemoryStream();
+        using (var w = new Utf8JsonWriter(buffer))
+        {
+            w.WriteStartObject();
+            w.WriteString("version", AppInfo.Version);
+            w.WriteStartObject("display");
+            w.WriteString("view", display.View == DisplaySnapshot.Tournament && state.Tournament == null ? DisplaySnapshot.Life : display.View);
+            w.WriteString("rules", display.Rules);
+            w.WriteNumber("page", page);
+            w.WriteNumber("pageCount", Paging.PageCount(state));
+            w.WriteStartArray("pageMatches");
+            foreach (int index in Paging.PageIndexes(state, page)) w.WriteNumberValue(index);
+            w.WriteEndArray();
+            w.WriteEndObject();
+            w.WritePropertyName("state");
+            state.Write(w);
+            w.WriteStartArray("standings");
+            if (state.Tournament != null)
+                foreach (var s in state.Tournament.Standings())
+                {
+                    w.WriteStartObject();
+                    w.WriteNumber("rank", s.Rank);
+                    w.WriteNumber("id", s.Id);
+                    w.WriteString("name", s.Name);
+                    w.WriteNumber("points", s.Points);
+                    w.WriteString("record", s.Record);
+                    w.WriteNumber("opponentWin", Math.Round(s.OpponentWin * 100, 1));
+                    w.WriteNumber("gameWin", Math.Round(s.GameWin * 100, 1));
+                    w.WriteBoolean("dropped", s.Dropped);
+                    w.WriteEndObject();
+                }
+            w.WriteEndArray();
+            w.WriteEndObject();
+        }
+        return new Response(200, "application/json", buffer.ToArray(), Cors: true);
     }
 
     private static Response File(string path)
@@ -243,7 +307,15 @@ public sealed class WebServer : IDisposable
                 case "set-life":
                     if (!WholeNumber(payload, "player", 1, out player)) player = 1;
                     return Json(_store.SetLife(match, player, payload.TryGetProperty("life", out var life) ? GameState.Life(life) : 20));
-                default:   // names
+                case "commander-damage":
+                    if (!WholeNumber(payload, "player", 1, out player) || !WholeNumber(payload, "from", 0, out int from)
+                        || !WholeNumber(payload, "delta", 0, out delta))
+                        return Json(400, "{\"error\": \"bad payload\"}");
+                    return Json(_store.AdjustCommanderDamage(match, player, from, delta));
+                default:   // names: one player ({player, name}) or the first two together ({player1, player2}), as earlier versions sent
+                    if (payload.TryGetProperty("name", out var one) && one.ValueKind == JsonValueKind.String
+                        && WholeNumber(payload, "player", 1, out player))
+                        return Json(_store.SetName(match, player, one.GetString()));
                     return Json(_store.SetNames(match,
                         payload.TryGetProperty("player1", out var p1) && p1.ValueKind == JsonValueKind.String ? p1.GetString() : null,
                         payload.TryGetProperty("player2", out var p2) && p2.ValueKind == JsonValueKind.String ? p2.GetString() : null));

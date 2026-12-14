@@ -1,567 +1,382 @@
-const MATCH_COUNT = 20;
-const PAGE_SIZE = 5;
-const STARTING_LIFE = 20;
-const POLL_MS = 1200;
-const DEFAULT_CYCLE_SECONDS = 15;
-const LIFE_MODES = { mtg: 20, yugioh: 8000 };
-const DEFAULT_LIFE_MODE = "mtg";
-const MATCH_COLOR_THEMES = [
-  { key: "blue", qrColor: "14-58-138" },
-  { key: "red", qrColor: "139-19-35" },
-  { key: "green", qrColor: "20-104-58" },
-  { key: "orange", qrColor: "155-72-0" },
-  { key: "purple", qrColor: "78-29-115" }
-];
+// The web-page scoreboard. It follows the MTG Display app: whatever the app's scoreboard window is showing (life
+// counters and their page, the tournament, or a rules sheet) is drawn here too, for a second screen run by another
+// computer. It only shows; matches are changed in the app and on the phones.
+const POLL_MS = 1000;
+const STAGE_W = 1920, STAGE_H = 1080, AREA_W = 1840, AREA_H = 930;
+const START = { mtg: 20, commander: 40, giant: 30, kings: 20, yugioh: 8000 };
+const TEAM_COLORS = ["#4C8DFF", "#FF5B66"];      // the first team (on top) is blue, the second red
+const ACCENTS = ["#4C8DFF", "#FF5B66", "#39C36C", "#FF9A3D", "#A77BFF"];
 
-const matchesEl = document.getElementById("matches");
-const emptyStateEl = document.getElementById("emptyState");
-const template = document.getElementById("matchTemplate");
-const pageTitle = document.getElementById("pageTitle");
-const displayModeBtn = document.getElementById("displayModeBtn");
-const operatorBtn = document.getElementById("operatorBtn");
-let operatorWindow = null;
+const stage = document.getElementById("stage");
+const body = document.getElementById("body");
+const headText = document.getElementById("headText");
+const stageText = document.getElementById("stageText");
+const hint = document.getElementById("hint");
+let drawn = "";
+let rules = null;
+let failures = 0;
 
-let state = createDefaultState();
-let cards = [];
-let saveHandle = null;
-let isPolling = false;
-let qrBaseOrigin = window.location.origin;
-let currentPage = 0;
-let autoCycleEnabled = false;
-let autoCycleSeconds = DEFAULT_CYCLE_SECONDS;
-let autoCycleHandle = null;
+function fitStage() {
+  const scale = Math.min(innerWidth / STAGE_W, innerHeight / STAGE_H);
+  stage.style.transform = `translate(-50%, -50%) scale(${scale})`;
+}
+addEventListener("resize", fitStage);
+fitStage();
 
-init();
+fetch("/rules.json", { cache: "no-store" }).then((r) => r.json()).then((data) => { rules = data; drawn = ""; }).catch(() => {});
+poll();
+setInterval(poll, POLL_MS);
 
-async function init() {
-  qrBaseOrigin = await fetchQrBaseOrigin();
-  state = await fetchState();
-
-  for (let i = 0; i < PAGE_SIZE; i += 1) {
-    const card = buildMatchCard();
-    cards.push(card);
-    matchesEl.appendChild(card);
+async function poll() {
+  try {
+    const response = await fetch("/api/board", { cache: "no-store" });
+    if (!response.ok) throw new Error("no board");
+    failures = 0;
+    hint.textContent = "F11 for full screen";
+    render(await response.json());
+  } catch {
+    if (++failures >= 3) hint.textContent = "Reconnecting to MTG Display…";
   }
+}
 
-  renderAll();
-  syncFullscreenUi();
-  document.addEventListener("fullscreenchange", syncFullscreenUi);
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
 
-  displayModeBtn.addEventListener("click", async () => {
-    if (document.fullscreenElement) {
-      await exitFullscreen();
+function at(node, left, top, width, height) {
+  node.style.left = left + "px";
+  node.style.top = top + "px";
+  if (width !== undefined) node.style.width = width + "px";
+  if (height !== undefined) node.style.height = height + "px";
+  return node;
+}
+
+function clamp(value, low, high) { return Math.max(low, Math.min(high, value)); }
+
+function render(board) {
+  const state = board.state, display = board.display, t = state.tournament || null;
+  const key = JSON.stringify([display, state.lifeMode, state.matches, t, board.standings, board.version, Boolean(rules)]);
+  if (key === drawn) return;
+  drawn = key;
+
+  document.body.style.backgroundImage = `url(/Pictures/${state.lifeMode === "yugioh" ? "YuGiOh" : "MTG"}.png)`;
+  document.getElementById("version").textContent = board.version ? `MTG Display ${board.version}` : "";
+  const names = new Map((t ? t.players : []).map((p) => [p.id, p.name]));
+  const nameOf = (id) => (id ? names.get(id) || "?" : "");
+  const stageName = !t ? "" : t.phase === "done" ? "CHAMPION: " + nameOf(t.champion).toUpperCase() : (t.stage || "").toUpperCase();
+
+  body.replaceChildren();
+  if (display.view === "rules") {
+    const sheet = rules && (rules.sheets.find((s) => s.id === display.rules) || rules.sheets[0]);
+    headText.textContent = sheet ? sheet.title.toUpperCase() : "RULES";
+    stageText.textContent = "";
+    if (sheet) drawRules(sheet);
+  } else if (display.view === "tournament" && t) {
+    headText.textContent = (t.name || "").toUpperCase();
+    stageText.textContent = stageName;
+    if (t.bracket && t.bracket.length) drawBracket(t, nameOf);
+    else drawSwiss(t, board.standings || [], nameOf);
+  } else {
+    headText.textContent = display.pageCount > 1 ? `PAGE ${display.page + 1} OF ${display.pageCount}` : "";
+    stageText.textContent = stageName;
+    drawLife(state, display.pageMatches || []);
+  }
+}
+
+// ---------------------------------------------------------------- life counters
+
+function drawLife(state, matches) {
+  if (!matches.length) {
+    const empty = el("div", "b-empty");
+    empty.append(el("div", "", "No matches on the scoreboard."));
+    body.append(empty);
+    return;
+  }
+  if (state.lifeMode === "kings" || state.lifeMode === "giant") {
+    drawTeams(state, matches);
+    return;
+  }
+  const commander = state.lifeMode === "commander";
+  const start = START[state.lifeMode] || 20;
+  const width = Math.min(commander ? 760 : 520, (STAGE_W - 42) / matches.length - 18);
+  const cards = el("div", "cards");
+  for (const index of matches) {
+    const match = state.matches[index];
+    const accent = ACCENTS[index % ACCENTS.length];
+    const card = el("div", "card b-card" + (commander ? "" : " duel"));
+    card.style.width = width + "px";
+    const stripe = el("div", "stripe");
+    stripe.style.background = `linear-gradient(90deg, ${accent}, transparent 90%)`;
+    card.append(stripe, el("div", "title", match.title));
+    const players = el("div", "players");
+    players.style.gridTemplateColumns = commander ? "1fr 1fr" : "1fr";
+    players.style.gridAutoRows = "1fr";
+    match.players.forEach((player, seat) => {
+      const out = commander && (player.out === true || player.life <= 0);
+      const box = el("div", "pl" + (out ? " out" : ""));
+      box.append(el("div", "name", player.name));
+      const life = el("div", "life" + (player.life * 2 <= start ? " low" : player.life * 2 >= start * 3 ? " high" : ""));
+      life.append(el("span", "", String(player.life)));
+      box.append(life);
+      const scan = el("div", "scan");
+      const qr = el("img");
+      qr.src = `/qr/match/${index + 1}/player/${seat + 1}.svg`;
+      qr.alt = "";
+      qr.width = qr.height = commander ? 92 : 132;
+      qr.style.borderColor = accent;
+      scan.append(qr);
+      if (commander) {
+        const taken = (player.commanderDamage || [])
+          .map((damage, from) => (damage > 0 && from !== seat && match.players[from] ? `${match.players[from].name} ${damage}` : null))
+          .filter(Boolean);
+        if (out) scan.append(el("div", "detail", "OUT"));
+        else if (taken.length) scan.append(el("div", "detail", "Cmd damage\n" + taken.join("\n")));
+      } else {
+        const words = el("div");
+        words.append("Scan to keep", el("br"), "score on", el("br"), "your phone");
+        scan.append(words);
+      }
+      box.append(scan);
+      players.append(box);
+    });
+    card.append(players);
+    cards.append(card);
+  }
+  body.append(cards);
+  fitLife(cards);
+}
+
+/** The life totals as large as their space allows (the app does this with a Viewbox). */
+function fitLife(root) {
+  for (const life of root.querySelectorAll(".life")) {
+    const number = life.firstChild;
+    const size = Math.max(40, life.clientHeight * 1.12);
+    life.style.fontSize = size + "px";
+    const room = life.clientWidth - 28;
+    if (number.offsetWidth > room) life.style.fontSize = Math.floor(size * room / number.offsetWidth) + "px";
+  }
+}
+
+// ---------------------------------------------------------------- team games: Two-Headed Giant and Kings
+
+function lifeTone(life, start) {
+  return life * 2 <= start ? " low" : life * 2 >= start * 3 ? " high" : "";
+}
+
+function qrImage(table, seat, size, color) {
+  const qr = el("img");
+  qr.src = `/qr/match/${table + 1}/player/${seat + 1}.svg`;
+  qr.alt = "";
+  qr.width = qr.height = size;
+  qr.style.borderColor = color;
+  return qr;
+}
+
+function drawTeams(state, matches) {
+  const kings = state.lifeMode === "kings";
+  const start = START[state.lifeMode];
+  const width = Math.min(kings ? 930 : 640, (STAGE_W - 42) / matches.length - 18);
+  const cards = el("div", "cards");
+  for (const index of matches) {
+    const match = state.matches[index];
+    const p = match.players, loser = match.loser || 0;
+    const accent = ACCENTS[index % ACCENTS.length];
+    const card = el("div", "card b-card team-card");
+    card.style.width = width + "px";
+    const stripe = el("div", "stripe");
+    stripe.style.background = `linear-gradient(90deg, ${accent}, transparent 90%)`;
+    card.append(stripe, el("div", "title", match.title));
+
+    const words = loser === 0 ? (kings ? "⚔  FRONT LINE  ⚔" : "VS")
+      : kings ? `♛  KING ${p[loser === 1 ? 3 : 0].name.toUpperCase()} WINS  ♛`
+      : (loser === 1 ? `${p[2].name} & ${p[3].name}` : `${p[0].name} & ${p[1].name}`).toUpperCase() + " WIN";
+    const middle = el("div", "t-middle" + (loser ? " won" : ""), words);
+
+    if (kings) {
+      // The first team's king above his two lords, the front line, then the other team's lords above their king.
+      const tile = (seat, place) => {
+        const player = p[seat], team = seat < 3 ? 1 : 2, king = seat === 0 || seat === 3;
+        const lost = loser === team, won = loser !== 0 && !lost, out = player.out === true;
+        const open = king && !lost && !won && player.protected !== true;
+        const color = TEAM_COLORS[team - 1];
+        const node = el("div", `tile ${place}` + (king ? " king" : "") + (lost || out ? " out" : ""));
+        node.style.borderColor = color;
+        const who = el("div", "who");
+        const role = el("div", "role", king ? "♛ KING" : "LORD");
+        if (!king) role.style.color = color;
+        who.append(role, el("div", "name", player.name));
+        const status = lost ? "DEFEATED" : out ? "OUT" : won && king ? "VICTORY" : open ? "OPEN TO ATTACK" : king ? "SHIELDED BY THE LORDS" : "";
+        if (status) who.append(el("div", "status" + (open ? " warn" : won ? " gold" : ""), status));
+        node.append(qrImage(index, seat, king ? 112 : 96, color), who, el("div", "num" + lifeTone(player.life, start), String(player.life)));
+        return node;
+      };
+      const grid = el("div", "k-grid");
+      grid.append(tile(0, "k-king"), tile(1, "k-left"), tile(2, "k-right"), middle, tile(4, "k-left"), tile(5, "k-right"), tile(3, "k-king"));
+      card.append(grid);
     } else {
-      await enterFullscreen();
-    }
-  });
-
-  operatorBtn.addEventListener("click", () => {
-    openOperatorWindow();
-  });
-
-  setInterval(refreshState, POLL_MS);
-}
-
-function openOperatorWindow() {
-  if (operatorWindow && !operatorWindow.closed) {
-    operatorWindow.focus();
-    return;
-  }
-  operatorWindow = window.open("/operator.html", "mtgOperator", "width=460,height=820");
-  if (!operatorWindow) {
-    window.alert("Could not open the operator window. Check your browser's pop-up blocker.");
-  }
-}
-
-// Exposed for the operator popup window (same-origin, opened via window.open)
-// to call back into this page's state and rendering directly.
-window.mtgOperator = {
-  getStatus() {
-    return {
-      pageLabel: getPageLabel(currentPage),
-      pageCount: getPageCount(),
-      activeCount: visibleMatchIndexes().length,
-      autoCycleEnabled,
-      autoCycleSeconds,
-      lifeMode: state.lifeMode
-    };
-  },
-  listMatches() {
-    return state.matches.map((match, index) => ({
-      index,
-      title: normalizeText(match.title, `#${index + 1}`),
-      hidden: Boolean(match.hidden),
-      players: [
-        { name: normalizeText(match.players[0].name, "Player 1"), life: parseLife(match.players[0].life) },
-        { name: normalizeText(match.players[1].name, "Player 2"), life: parseLife(match.players[1].life) }
-      ]
-    }));
-  },
-  setMatchHidden(matchIndex, hidden) {
-    if (!state.matches[matchIndex]) return;
-    state.matches[matchIndex].hidden = Boolean(hidden);
-    renderAll();
-    scheduleSave();
-  },
-  hideCurrentPage() {
-    getPageMatchIndexes(currentPage).forEach((matchIndex) => {
-      state.matches[matchIndex].hidden = true;
-    });
-    renderAll();
-    scheduleSave();
-  },
-  showAllMatches() {
-    // Hiding is one-way per match (a hidden match drops off the page
-    // entirely), so this is the way back from a hidden or empty board.
-    state.matches.forEach((match) => {
-      match.hidden = false;
-    });
-    currentPage = 0;
-    renderAll();
-    scheduleSave();
-  },
-  advancePage() {
-    advancePage();
-  },
-  toggleAutoCycle() {
-    autoCycleEnabled = !autoCycleEnabled;
-    syncAutoCycle();
-    renderAll();
-  },
-  setCycleSeconds(seconds) {
-    autoCycleSeconds = Number(seconds) || DEFAULT_CYCLE_SECONDS;
-    syncAutoCycle();
-  },
-  resetVisibleLife() {
-    const life = lifeForMode(state.lifeMode);
-    getPageMatchIndexes(currentPage).forEach((matchIndex) => {
-      const match = state.matches[matchIndex];
-      match.players[0].life = life;
-      match.players[1].life = life;
-    });
-    renderAll();
-    scheduleSave();
-  },
-  resetEverything() {
-    const mode = state.lifeMode;
-    state = createDefaultState();
-    state.lifeMode = mode;
-    applyLifeToAllMatches(lifeForMode(mode));
-    currentPage = 0;
-    renderAll();
-    scheduleSave();
-  },
-  setLifeMode(mode) {
-    if (!(mode in LIFE_MODES) || state.lifeMode === mode) return;
-    state.lifeMode = mode;
-    applyLifeToAllMatches(lifeForMode(mode));
-    renderAll();
-    scheduleSave();
-  }
-};
-
-function lifeForMode(mode) {
-  return LIFE_MODES[mode] || LIFE_MODES[DEFAULT_LIFE_MODE];
-}
-
-function applyLifeToAllMatches(life) {
-  state.matches.forEach((match) => {
-    match.players[0].life = life;
-    match.players[1].life = life;
-  });
-}
-
-function buildMatchCard() {
-  const clone = template.content.firstElementChild.cloneNode(true);
-
-  const playerSections = clone.querySelectorAll(".player");
-  playerSections.forEach((playerEl, playerIdx) => {
-    const qrImage = playerEl.querySelector("[data-player-qr]");
-    const qrUrl = playerEl.querySelector("[data-player-qr-url]");
-    const phoneLink = playerEl.querySelector("[data-phone-link]");
-
-    playerEl.dataset.playerNumber = String(playerIdx + 1);
-    qrImage.dataset.playerQr = "true";
-    qrUrl.dataset.playerQrUrl = "true";
-    phoneLink.dataset.phoneLink = "true";
-  });
-
-  const titleInput = clone.querySelector(".match-title");
-  titleInput.addEventListener("input", () => {
-    const matchIndex = getCardMatchIndex(clone);
-    state.matches[matchIndex].title = normalizeText(titleInput.value, `#${matchIndex + 1}`);
-    renderMatchCard(clone, matchIndex);
-    scheduleSave();
-  });
-
-  const playerInputs = clone.querySelectorAll(".player-name");
-  playerInputs.forEach((input, playerIdx) => {
-    input.addEventListener("input", () => {
-      const matchIndex = getCardMatchIndex(clone);
-      state.matches[matchIndex].players[playerIdx].name = normalizeText(input.value, `Player ${playerIdx + 1}`);
-      renderMatchCard(clone, matchIndex);
-      scheduleSave();
-    });
-  });
-
-  const lifeBtns = clone.querySelectorAll(".life-btn");
-  lifeBtns.forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      const playerEl = btn.closest(".player");
-      const playerNumber = Number(playerEl.dataset.player || 1);
-      const delta = Number(btn.dataset.change || 0);
-      await adjustLife(getCardMatchIndex(clone), playerNumber, delta);
-    });
-  });
-
-  const toggleBtn = clone.querySelector(".toggle-visibility");
-  toggleBtn.addEventListener("click", () => {
-    const matchIndex = getCardMatchIndex(clone);
-    state.matches[matchIndex].hidden = !state.matches[matchIndex].hidden;
-    renderMatchCard(clone, matchIndex);
-    scheduleSave();
-  });
-
-  const resetBtn = clone.querySelector(".reset-match");
-  resetBtn.addEventListener("click", async () => {
-    await resetMatch(getCardMatchIndex(clone));
-  });
-
-  return clone;
-}
-
-function isLoopbackHost() {
-  const host = window.location.hostname;
-  return host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "";
-}
-
-async function fetchQrBaseOrigin() {
-  // If this page was reached over the network, the address bar is proof that
-  // the address works. Trust it over any server-side guess, which can pick a
-  // VPN or virtual adapter on machines with several network interfaces.
-  if (!isLoopbackHost()) {
-    return window.location.origin;
-  }
-  try {
-    const res = await fetch("/api/server-info", { cache: "no-store" });
-    if (!res.ok) throw new Error("bad response");
-    const info = await res.json();
-    if (typeof info.lan_origin === "string" && info.lan_origin) {
-      return info.lan_origin;
-    }
-  } catch {
-    // Fall back to the current page origin if server info is unavailable.
-  }
-  return window.location.origin;
-}
-
-function renderAll() {
-  clampCurrentPage();
-  const indexes = getPageMatchIndexes(currentPage);
-
-  document.body.dataset.lifeMode = state.lifeMode;
-  pageTitle.textContent = getPageLabel(currentPage);
-  emptyStateEl.hidden = visibleMatchIndexes().length > 0;
-  matchesEl.hidden = visibleMatchIndexes().length === 0;
-
-  for (let i = 0; i < PAGE_SIZE; i += 1) {
-    const matchIndex = indexes[i];
-    const card = cards[i];
-    if (matchIndex === undefined) {
-      card.hidden = true;
-      continue;
-    }
-    card.hidden = false;
-    renderMatchCard(card, matchIndex);
-  }
-}
-
-function clampCurrentPage() {
-  const count = getPageCount();
-  if (currentPage >= count) currentPage = count - 1;
-  if (currentPage < 0) currentPage = 0;
-}
-
-function advancePage() {
-  currentPage = (currentPage + 1) % getPageCount();
-  renderAll();
-}
-
-function renderMatchCard(card, matchIndex) {
-  const match = state.matches[matchIndex];
-  if (!card || !match) return;
-  card.dataset.matchIndex = String(matchIndex);
-  const theme = getMatchColorTheme(matchIndex);
-  card.dataset.matchColor = theme.key;
-
-  const defaultTitle = `#${matchIndex + 1}`;
-  const title = normalizeText(match.title, defaultTitle);
-  const titleInput = card.querySelector(".match-title");
-  const titleDisplay = card.querySelector("[data-match-title-display]");
-  setInputValue(titleInput, title);
-  titleDisplay.textContent = title;
-
-  const playerInputs = card.querySelectorAll(".player-name");
-  const playerNameDisplays = card.querySelectorAll("[data-player-name-display]");
-  const lifeEls = card.querySelectorAll("[data-life-total]");
-
-  for (let i = 0; i < 2; i += 1) {
-    const player = match.players[i];
-    const name = normalizeText(player.name, `Player ${i + 1}`);
-    setInputValue(playerInputs[i], name);
-    playerNameDisplays[i].textContent = name;
-    lifeEls[i].textContent = String(parseLife(player.life));
-    updateLifeColor(lifeEls[i]);
-  }
-
-  card.querySelectorAll(".player").forEach((playerEl, playerIdx) => {
-    const playerNumber = playerIdx + 1;
-    const playerUrl = `${qrBaseOrigin}/match/${matchIndex + 1}/player/${playerNumber}`;
-    const qrImage = playerEl.querySelector("[data-player-qr]");
-    const qrUrl = playerEl.querySelector("[data-player-qr-url]");
-    const phoneLink = playerEl.querySelector("[data-phone-link]");
-
-    qrImage.src = buildQrCodeUrl(playerUrl, theme);
-    qrImage.alt = `QR code for match ${matchIndex + 1} player ${playerNumber}`;
-    qrUrl.textContent = playerUrl;
-    phoneLink.href = `/match/${matchIndex + 1}/player/${playerNumber}`;
-    phoneLink.textContent = `Player ${playerNumber} Phone`;
-  });
-
-  // A rendered card is, by definition, an active (non-hidden) match - hidden
-  // matches are filtered out of the page entirely (see getPageMatchIndexes),
-  // so this button only ever needs to say "Hide"; re-showing happens from
-  // the master match list in the Operator window.
-}
-
-async function refreshState() {
-  // A local edit (checkbox, name, life, ...) is debounced behind saveHandle
-  // before it reaches the server. Fetching now would pull the pre-edit
-  // server copy and silently revert that unsaved change. The local state
-  // is already ahead of the server here, so just wait for the pending
-  // save to flush instead of overwriting it.
-  if (isPolling || saveHandle) return;
-  isPolling = true;
-  try {
-    state = await fetchState();
-    renderAll();
-  } finally {
-    isPolling = false;
-  }
-}
-
-function scheduleSave() {
-  if (saveHandle) {
-    clearTimeout(saveHandle);
-  }
-  saveHandle = setTimeout(async () => {
-    saveHandle = null;
-    await saveState();
-    await refreshState();
-  }, 220);
-}
-
-function getCardMatchIndex(card) {
-  return Number(card.dataset.matchIndex || "0");
-}
-
-function visibleMatchIndexes() {
-  const indexes = [];
-  for (let i = 0; i < MATCH_COUNT; i += 1) {
-    if (!state.matches[i].hidden) indexes.push(i);
-  }
-  return indexes;
-}
-
-function getPageMatchIndexes(pageIndex) {
-  const start = pageIndex * PAGE_SIZE;
-  return visibleMatchIndexes().slice(start, start + PAGE_SIZE);
-}
-
-function getPageCount() {
-  return Math.max(1, Math.ceil(visibleMatchIndexes().length / PAGE_SIZE));
-}
-
-function getPageLabel(pageIndex) {
-  const active = visibleMatchIndexes().length;
-  return `Page ${pageIndex + 1} of ${getPageCount()} (${active} active)`;
-}
-
-function getMatchColorTheme(matchIndex) {
-  return MATCH_COLOR_THEMES[matchIndex % MATCH_COLOR_THEMES.length];
-}
-
-function buildQrCodeUrl(playerUrl, theme) {
-  const params = new URLSearchParams({
-    size: "180x180",
-    bgcolor: "FFFFFF",
-    color: theme.qrColor,
-    qzone: "4",
-    data: playerUrl
-  });
-  return `https://api.qrserver.com/v1/create-qr-code/?${params.toString()}`;
-}
-
-function syncAutoCycle() {
-  if (autoCycleHandle) {
-    clearInterval(autoCycleHandle);
-    autoCycleHandle = null;
-  }
-
-  if (!autoCycleEnabled) {
-    return;
-  }
-
-  autoCycleHandle = setInterval(() => {
-    advancePage();
-  }, autoCycleSeconds * 1000);
-}
-
-async function saveState() {
-  try {
-    await fetch("/api/state", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(state)
-    });
-  } catch {
-    // Keep local UI state and retry on next edit/poll.
-  }
-}
-
-async function adjustLife(matchIndex, playerNumber, delta) {
-  const match = state.matches[matchIndex];
-  const playerIdx = playerNumber - 1;
-  match.players[playerIdx].life = parseLife(match.players[playerIdx].life) + delta;
-  renderAll();
-
-  try {
-    await fetch(`/api/match/${matchIndex + 1}/adjust`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ player: playerNumber, delta })
-    });
-    await refreshState();
-  } catch {
-    await refreshState();
-  }
-}
-
-async function resetMatch(matchIndex) {
-  const match = state.matches[matchIndex];
-  const life = lifeForMode(state.lifeMode);
-  match.players[0].life = life;
-  match.players[1].life = life;
-  renderAll();
-
-  try {
-    await fetch(`/api/match/${matchIndex + 1}/reset`, {
-      method: "POST"
-    });
-    await refreshState();
-  } catch {
-    await refreshState();
-  }
-}
-
-async function fetchState() {
-  try {
-    const res = await fetch("/api/state", { cache: "no-store" });
-    if (!res.ok) throw new Error("bad response");
-    const json = await res.json();
-    return normalizeState(json);
-  } catch {
-    return normalizeState(state);
-  }
-}
-
-function createDefaultState() {
-  return {
-    lifeMode: DEFAULT_LIFE_MODE,
-    matches: Array.from({ length: MATCH_COUNT }, (_, index) => ({
-      title: `#${index + 1}`,
-      hidden: false,
-      players: [
-        { name: "Player 1", life: STARTING_LIFE },
-        { name: "Player 2", life: STARTING_LIFE }
-      ]
-    }))
-  };
-}
-
-function normalizeState(raw) {
-  const safe = createDefaultState();
-  if (!raw || !Array.isArray(raw.matches)) return safe;
-
-  safe.lifeMode = raw.lifeMode in LIFE_MODES ? raw.lifeMode : DEFAULT_LIFE_MODE;
-
-  safe.matches = Array.from({ length: MATCH_COUNT }, (_, index) => {
-    const src = raw.matches[index] || {};
-    return {
-      title: normalizeText(src.title, `#${index + 1}`),
-      hidden: Boolean(src.hidden),
-      players: [
-        {
-          name: normalizeText(src.players?.[0]?.name, "Player 1"),
-          life: parseLife(src.players?.[0]?.life)
-        },
-        {
-          name: normalizeText(src.players?.[1]?.name, "Player 2"),
-          life: parseLife(src.players?.[1]?.life)
+      // Two heads on top with the life they share, and the other team mirrored below.
+      const team = (first, top) => {
+        const number = first === 0 ? 1 : 2, color = TEAM_COLORS[number - 1];
+        const block = el("div", "g-team" + (loser === number ? " out" : ""));
+        block.style.borderColor = color;
+        const heads = el("div", "g-heads");
+        for (const seat of [first, first + 1]) {
+          const head = el("div", "g-head");
+          head.append(qrImage(index, seat, 96, color), el("div", "name", p[seat].name));
+          heads.append(head);
         }
-      ]
-    };
-  });
-
-  return safe;
+        const life = el("div", "life" + lifeTone(p[first].life, start));
+        life.append(el("span", "", String(p[first].life)));
+        if (top) block.append(heads, life); else block.append(life, heads);
+        return block;
+      };
+      card.append(team(0, true), middle, team(2, false));
+    }
+    cards.append(card);
+  }
+  body.append(cards);
+  fitLife(cards);
 }
 
-function setInputValue(input, value) {
-  if (document.activeElement !== input) {
-    input.value = value;
+// ---------------------------------------------------------------- tournament
+
+function panel(left, width, heading) {
+  const box = at(el("div", "t-panel b-card"), 40 + left, 0, width);
+  box.append(el("h2", "", heading));
+  body.append(box);
+  return box;
+}
+
+function drawSwiss(t, standings, nameOf) {
+  const available = AREA_H - 40 - 64;
+  const round = t.rounds[t.rounds.length - 1] || [];
+  const rowHeight = Math.min(74, available / Math.max(1, round.length));
+  const size = clamp(rowHeight * 0.5, 14, 36);
+  const left = panel(0, 1070, t.phase === "done" ? "FINAL ROUND" : `ROUND ${t.rounds.length} PAIRINGS`);
+  for (const p of round) {
+    const bye = !p.p1 || !p.p2;
+    const winner = !p.done || bye ? 0 : p.wins1 > p.wins2 ? p.p1 : p.wins2 > p.wins1 ? p.p2 : 0;
+    const row = el("div", "t-row");
+    row.style.cssText = `height:${rowHeight}px;font-size:${size}px;grid-template-columns:${size * 4.6}px 1fr ${size * 4.2}px 1fr`;
+    const table = el("div", "table", bye ? "Bye" : `Table ${p.table}`);
+    table.style.fontSize = size * 0.8 + "px";
+    const one = el("div", "r" + (winner && winner === p.p1 ? " won" : ""), nameOf(p.p1 || p.p2));
+    const score = el("div", "c" + (p.done ? "" : " muted"), bye ? "" : p.done ? `${p.wins1} – ${p.wins2}` : "v");
+    const two = bye ? el("div", "muted", "sits out this round") : el("div", winner && winner === p.p2 ? "won" : "", nameOf(p.p2));
+    if (bye) two.style.fontSize = size * 0.8 + "px";
+    row.append(table, one, score, two);
+    left.append(row);
+  }
+
+  const right = panel(1100, 740, "STANDINGS  ·  POINTS");
+  const columns = standings.length > 16 ? 2 : 1;
+  const perColumn = Math.ceil(standings.length / columns);
+  const lineHeight = Math.min(58, available / Math.max(1, perColumn));
+  const small = clamp(lineHeight * 0.5, 13, columns === 2 ? 24 : 30);
+  const grid = el("div", "t-cols");
+  grid.style.gridTemplateColumns = `repeat(${columns}, 1fr)`;
+  for (let c = 0; c < columns; c++) {
+    const column = el("div");
+    for (const s of standings.slice(c * perColumn, (c + 1) * perColumn)) {
+      const row = el("div", "t-row" + (s.dropped ? " dropped" : ""));
+      row.style.cssText = `height:${lineHeight}px;font-size:${small}px;grid-template-columns:${small * 1.9}px 1fr ${small * 3.4}px ${small * 2.6}px`;
+      const points = el("div", "r c", String(s.points));
+      points.style.color = "var(--board-title)";
+      row.append(el("div", "muted", String(s.rank)), el("div", "", s.name), el("div", "r muted", s.record), points);
+      column.append(row);
+    }
+    grid.append(column);
+  }
+  right.append(grid);
+}
+
+function roundName(pairings, plural) {
+  if (pairings === 1) return "FINAL";
+  if (pairings === 2) return plural ? "SEMIFINALS" : "SEMIFINAL";
+  if (pairings === 4) return plural ? "QUARTERFINALS" : "QUARTERFINAL";
+  return "ROUND OF " + pairings * 2;
+}
+
+function drawBracket(t, nameOf) {
+  const first = t.bracket[0].length;
+  let rounds = 1;
+  for (let n = first; n > 1; n = n / 2) rounds++;
+  const top = 52, height = AREA_H - top;
+  const columnWidth = AREA_W / rounds;
+  const boxWidth = Math.min(480, columnWidth - 70);
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.id = "bracket-lines";
+  svg.setAttribute("viewBox", `0 0 ${AREA_W} ${AREA_H}`);
+  body.append(svg);
+
+  for (let r = 0; r < rounds; r++) {
+    const count = first >> r;
+    const cell = height / count;
+    const boxHeight = clamp(cell - 10, 20, 132);
+    const x = r * columnWidth + (rounds === 1 ? (columnWidth - boxWidth) / 2 : 4);
+    body.append(at(el("div", "br-label", roundName(count, count > 1)), 40 + x, 0));
+    for (let i = 0; i < count; i++) {
+      const middle = top + (i + 0.5) * cell;
+      const p = t.bracket[r] ? t.bracket[r][i] : null;
+      body.append(at(bracketBox(p, boxHeight, nameOf), 40 + x, middle - boxHeight / 2, boxWidth, boxHeight));
+      if (r === rounds - 1) continue;
+      const nextMiddle = top + (Math.floor(i / 2) + 0.5) * cell * 2;
+      const right = x + boxWidth, nextLeft = (r + 1) * columnWidth + 4, bend = (right + nextLeft) / 2;
+      const line = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
+      line.setAttribute("points", `${right},${middle} ${bend},${middle} ${bend},${nextMiddle} ${nextLeft},${nextMiddle}`);
+      line.setAttribute("fill", "none");
+      line.setAttribute("stroke", "rgba(193,150,82,0.33)");
+      line.setAttribute("stroke-width", "3");
+      svg.append(line);
+    }
   }
 }
 
-function parseLife(value) {
-  const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : STARTING_LIFE;
-}
-
-function updateLifeColor(lifeEl) {
-  const value = Number(lifeEl.textContent);
-  const base = lifeForMode(state.lifeMode);
-  lifeEl.classList.toggle("low", value <= base * 0.5);
-  lifeEl.classList.toggle("high", value >= base * 1.5);
-}
-
-function normalizeText(value, fallback) {
-  return typeof value === "string" && value.trim() ? value.trim() : fallback;
-}
-
-async function enterFullscreen() {
-  if (document.fullscreenElement) return true;
-  try {
-    await document.documentElement.requestFullscreen();
-    return true;
-  } catch {
-    // Browsers require the request to originate from a user gesture on
-    // this window - a click relayed from the operator popup does not
-    // count, so this reliably fails there. Reported back to the caller
-    // so the operator UI can explain instead of silently doing nothing.
-    return false;
+function bracketBox(p, height, nameOf) {
+  if (!p || (!p.p1 && !p.p2)) return el("div", "br-box b-card empty");
+  const box = el("div", "br-box b-card");
+  const bye = !p.p1 || !p.p2;
+  if (height < 56) {
+    box.style.fontSize = clamp(height * 0.5, 11, 22) + "px";
+    box.style.padding = "0 10px";
+    box.textContent = bye ? `${nameOf(p.p1)}  –  bye` : p.done ? `${nameOf(p.p1)}  ${p.wins1}–${p.wins2}  ${nameOf(p.p2)}` : `${nameOf(p.p1)}  v  ${nameOf(p.p2)}`;
+    return box;
   }
-}
-
-async function exitFullscreen() {
-  if (!document.fullscreenElement) return true;
-  try {
-    await document.exitFullscreen();
-    return true;
-  } catch {
-    return false;
+  box.style.fontSize = clamp(height * 0.26, 15, 34) + "px";
+  const winner = !p.done ? 0 : bye ? p.p1 : p.wins1 > p.wins2 ? p.p1 : p.p2;
+  for (const [id, wins] of [[p.p1, p.wins1], [p.p2, p.wins2]]) {
+    const won = id && winner === id;
+    const line = el("div", "br-line" + (won ? " won" : ""));
+    line.append(el("span", id ? "" : "muted", id ? nameOf(id) : "bye"));
+    if (p.done && !bye) line.append(el("span", "w", String(wins)));
+    box.append(line);
   }
+  return box;
 }
 
-function syncFullscreenUi() {
-  document.body.classList.toggle("is-fullscreen", Boolean(document.fullscreenElement));
+// ---------------------------------------------------------------- rules
+
+function drawRules(sheet) {
+  body.append(el("div", "r-summary", sheet.summary));
+  const grid = el("div", "r-grid");
+  for (const section of sheet.sections) {
+    const card = el("div", "r-card b-card");
+    card.append(el("h3", "", section.heading));
+    const list = el("ul");
+    for (const point of section.points) list.append(el("li", "", point));
+    card.append(list);
+    grid.append(card);
+  }
+  body.append(grid);
+  body.append(el("div", "r-note", (rules && rules.note) || ""));
+  // Shrink the whole sheet as one piece when it is taller than the screen.
+  const room = STAGE_H - 76 - 54 - 64;
+  if (grid.offsetHeight > room) {
+    const scale = room / grid.offsetHeight;
+    grid.style.transform = `scale(${scale})`;
+    grid.style.left = 28 + (1864 - 1864 * scale) / 2 + "px";
+  }
 }
