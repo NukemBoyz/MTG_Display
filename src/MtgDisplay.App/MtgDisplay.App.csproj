@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <!-- The installed program keeps its name, so shortcuts and the firewall rule from earlier versions still fit. -->
+    <AssemblyName>MTG_Display</AssemblyName>
+    <RootNamespace>MtgDisplay.App</RootNamespace>
+    <ApplicationIcon>..\..\Icons\MTG_Cards.ico</ApplicationIcon>
+    <Product>MTG Display</Product>
+    <Company>NukemBoyz</Company>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <StartupObject>MtgDisplay.App.Program</StartupObject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MtgDisplay.Core\MtgDisplay.Core.csproj" />
+    <!-- QR codes are drawn by the program itself, so the scoreboard needs no internet. MIT licence. -->
+    <PackageReference Include="QRCoder" Version="1.6.0" />
+    <Resource Include="..\..\Icons\MTG_Cards.ico" Link="Assets\MTG_Cards.ico" />
+    <!-- Program.Main starts the app, so tests can load the theme and build windows without starting the server. -->
+    <ApplicationDefinition Remove="App.xaml" />
+    <Page Include="App.xaml" />
+  </ItemGroup>
+
+</Project>

@@ -1,5 +1,5 @@
 #ifndef AppVersion
-  #define AppVersion "1.2.0"
+  #define AppVersion "2.0.0"
 #endif
 
 [Setup]
@@ -29,7 +29,8 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
 Name: "lan"; Description: "Allow phones on this local network to connect (Windows Firewall)"; Flags: checkedonce
 
 [Files]
-Source: "..\dist\MTG_Display.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\dist\app\MTG_Display.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
