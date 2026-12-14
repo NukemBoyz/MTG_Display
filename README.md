@@ -16,7 +16,7 @@ Windows Setup installs the app, creates a Start menu shortcut, and configures lo
 
 ## Install and run
 
-1. Download `MTG_Display_Setup_1.1.0.exe` from Releases when available.
+1. Download `MTG_Display_Setup_1.2.0.exe` from Releases when available.
 2. Run Setup and approve the Windows administrator prompt.
 3. Leave **Allow phones on this local network to connect** selected. A desktop shortcut is optional.
 4. Open **MTG Display** from Start. The app window opens the scoreboard in your browser.
@@ -68,6 +68,17 @@ resets every total to the new starting life:
 
 **Match state is saved automatically** to
 `%LOCALAPPDATA%\MTG_Display\state.json`. Delete that file to wipe everything.
+
+---
+
+## Showing a match in OBS
+
+`GET /api/state` can be read by a page from another origin (it sends
+`Access-Control-Allow-Origin: *`), so an OBS browser source that shows an overlay
+from a local file can follow one match: names, life totals, life mode and title.
+Load the overlay by address (`file:///C:/.../overlay.html`) rather than with OBS's
+**Local file** tick, which blocks requests to this PC. The routes that change a
+match are not opened up this way.
 
 ---
 

@@ -1,7 +1,7 @@
 param(
     [string]$Python = 'python',
     [string]$ISCC = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
-    [string]$Version = '1.1.0'
+    [string]$Version = '1.2.0'
 )
 $ErrorActionPreference = 'Stop'
 Push-Location (Split-Path $PSScriptRoot -Parent)

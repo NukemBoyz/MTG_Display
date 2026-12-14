@@ -255,8 +255,11 @@ class Handler(BaseHTTPRequestHandler):
         path = unquote(self.path.split("?", 1)[0])
 
         if path == "/api/state":
+            # Readable by pages from another origin (cors): an OBS browser source showing the
+            # overlay from a local file reads the life totals here. Read-only; the POST routes
+            # that change a match do not get the header.
             with state_lock:
-                self.send_json(200, deepcopy(state))
+                self.send_json(200, deepcopy(state), cors=True)
             return
 
         if path == "/api/server-info":
@@ -415,10 +418,12 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             return None
 
-    def send_json(self, status, payload):
+    def send_json(self, status, payload, cors=False):
         body = json.dumps(payload).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
+        if cors:
+            self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
