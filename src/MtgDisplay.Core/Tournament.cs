@@ -10,6 +10,15 @@ public sealed class Entrant
     public bool Dropped { get; set; }
 }
 
+/// <summary>A table as it was before the tournament started, so ending the tournament can put everyone back.</summary>
+public sealed class TableBefore
+{
+    public string Title { get; set; } = "";
+    public bool Hidden { get; set; }
+    public int Seats { get; set; } = GameState.CommanderSeats;
+    public string[] Names { get; set; } = Array.Empty<string>();
+}
+
 /// <summary>Two players at a table for one round. A player id of 0 is an empty side: the other player has a bye.</summary>
 public sealed class Pairing
 {
@@ -45,6 +54,9 @@ public sealed record Standing(int Rank, int Id, string Name, int Points, int Win
 /// A tournament the way Magic and Yu-Gi-Oh events are usually run: Swiss rounds (everybody plays every round, against
 /// someone with a similar record), then the best players in a single-elimination bracket. With no Swiss rounds it is
 /// a plain knockout bracket. Matches are best of three; the operator reports the games won.
+///
+/// The players are the people already sitting at the tables shown on the scoreboard, and the first round is those
+/// tables as they sit, so every match of round one is played at once.
 /// </summary>
 public sealed class Tournament
 {
@@ -54,6 +66,7 @@ public sealed class Tournament
     public const string PhaseBracket = "bracket";
     public const string PhaseDone = "done";
     public const int MaxPlayers = GameState.MatchCount * 2;
+    public const int GamesToWin = 2;                // best of three
 
     public string Name { get; set; } = "";
     public string Format { get; set; } = Swiss;
@@ -64,6 +77,12 @@ public sealed class Tournament
     public List<Entrant> Players { get; } = new();
     public List<Round> Rounds { get; } = new();      // Swiss rounds
     public List<Round> Bracket { get; } = new();     // knockout rounds, first to final
+
+    /// <summary>The tables (1 to 20) the tournament is played at, in order. Empty in older saves: tables 1, 2, 3 ...</summary>
+    public List<int> Tables { get; } = new();
+
+    /// <summary>All the tables as they were when the tournament started (empty in older saves and for typed-in players).</summary>
+    public List<TableBefore> Before { get; } = new();
 
     // ---------------------------------------------------------------- reading it
 
@@ -82,17 +101,38 @@ public sealed class Tournament
     public string StageName => Phase switch
     {
         PhaseSwiss => $"Round {Rounds.Count} of {SwissRounds}",
-        PhaseBracket => BracketRoundName(Bracket.Count == 0 ? 1 : Bracket[^1].Pairings.Count, plural: true),
+        PhaseBracket => Bracket.Count == 0 ? "Final" : BracketRoundName(Bracket[^1].Pairings.Count, plural: true, PlayersIn(Bracket[^1])),
         _ => "Finished",
     };
 
-    public static string BracketRoundName(int pairings, bool plural = false) => pairings switch
+    /// <summary>The name of a bracket round with this many matches. <paramref name="players"/> is who is still in, when it is not twice the matches.</summary>
+    public static string BracketRoundName(int pairings, bool plural = false, int players = 0) => pairings switch
     {
         1 => "Final",
         2 => plural ? "Semifinals" : "Semifinal",
         4 => plural ? "Quarterfinals" : "Quarterfinal",
-        _ => "Round of " + (pairings * 2).ToString(CultureInfo.InvariantCulture),
+        _ => "Round of " + (players > 0 ? players : pairings * 2).ToString(CultureInfo.InvariantCulture),
     };
+
+    /// <summary>How many players a round has (a bye is one player).</summary>
+    public static int PlayersIn(Round round) => round.Pairings.Sum(p => (p.P1 != 0 ? 1 : 0) + (p.P2 != 0 ? 1 : 0));
+
+    /// <summary>
+    /// Which matches of a bracket round feed each match of the next: two each, in order. With an odd number one
+    /// winner goes through without playing (Second is -1): the last one after the first round, then the first one,
+    /// and so on in turn, so that the same player is not waved through twice.
+    /// </summary>
+    public static List<(int First, int Second)> Feeders(int matches, int round)
+    {
+        var pairs = new List<(int, int)>();
+        if (matches <= 1) return pairs;
+        bool odd = matches % 2 == 1, byeFirst = odd && round % 2 == 1;
+        int i = 0;
+        if (byeFirst) pairs.Add((i++, -1));
+        for (; i + 1 < matches; i += 2) pairs.Add((i, i + 1));
+        if (i < matches) pairs.Add((i, -1));
+        return pairs;
+    }
 
     /// <summary>What pressing the operator's big button does next, or null when the tournament is over.</summary>
     public string? NextStep
@@ -107,8 +147,8 @@ public sealed class Tournament
             }
             if (Phase == PhaseBracket && Bracket.Count > 0)
             {
-                int now = Bracket[^1].Pairings.Count;
-                return now == 1 ? "Finish the tournament" : "Start the " + BracketRoundName(now / 2, plural: now / 2 > 1).ToLowerInvariant();
+                int now = Bracket[^1].Pairings.Count, next = (now + 1) / 2;
+                return now == 1 ? "Finish the tournament" : "Start the " + BracketRoundName(next, plural: next > 1, players: now).ToLowerInvariant();
             }
             return null;
         }
@@ -173,12 +213,16 @@ public sealed class Tournament
 
     // ---------------------------------------------------------------- running it
 
-    /// <summary>A new tournament with its first round paired, or null with the reason it cannot start.</summary>
+    /// <summary>
+    /// A new tournament with its first round paired, or null with the reason it cannot start. With
+    /// <paramref name="keepOrder"/> the first round is the players as listed, two by two (the tables as they sit);
+    /// without it they are drawn at random. <paramref name="tables"/> are the tables it is played at.
+    /// </summary>
     public static Tournament? Create(string? name, IEnumerable<string> playerNames, string format, int swissRounds, int topCut,
-        bool keepOrder, Random random, out string? problem)
+        bool keepOrder, Random random, out string? problem, IEnumerable<int>? tables = null)
     {
         var names = playerNames.Select(n => n.Trim()).Where(n => n.Length > 0).ToList();
-        problem = names.Count < 2 ? "Enter at least two players, one name on each line."
+        problem = names.Count < 2 ? "A tournament needs at least two players."
             : names.Count > MaxPlayers ? $"There are {GameState.MatchCount} tables, so at most {MaxPlayers} players."
             : null;
         if (problem != null) return null;
@@ -190,17 +234,18 @@ public sealed class Tournament
             TopCut = topCut is 2 or 4 or 8 ? topCut : 0,
         };
         for (int i = 0; i < names.Count; i++) t.Players.Add(new Entrant { Id = i + 1, Name = names[i] });
+        if (tables != null) t.Tables.AddRange(tables.Where(n => n >= 1 && n <= GameState.MatchCount).Distinct());
         if (t.Format == Knockout)
         {
-            var seeds = t.Players.Select(p => p.Id).ToList();
-            if (!keepOrder) Shuffle(seeds, random);
+            var order = t.Players.Select(p => p.Id).ToList();
+            if (!keepOrder) Shuffle(order, random);
             t.TopCut = 0;
-            t.StartBracket(seeds);
+            t.StartKnockout(order);
         }
         else
         {
             t.SwissRounds = Math.Clamp(swissRounds <= 0 ? SuggestedRounds(names.Count) : swissRounds, 1, 9);
-            t.Rounds.Add(t.PairSwiss(random));
+            t.Rounds.Add(t.PairSwiss(random, shuffle: !keepOrder));
         }
         return t;
     }
@@ -214,6 +259,32 @@ public sealed class Tournament
         if (p.IsBye || wins1 < 0 || wins2 < 0 || draws < 0) return false;
         if (Phase == PhaseBracket && wins1 == wins2) return false;
         p.Wins1 = wins1; p.Wins2 = wins2; p.Draws = draws; p.Done = true;
+        return true;
+    }
+
+    /// <summary>
+    /// A game won by the first (1) or second (2) player of a pairing in the round being played. Matches are best of
+    /// three, so the score can stand at 1-0 or 1-1 while they play on, and the match is over at two wins.
+    /// </summary>
+    public bool AddGame(int pairing, int player)
+    {
+        var round = CurrentRound;
+        if (round == null || pairing < 0 || pairing >= round.Pairings.Count || player is not (1 or 2)) return false;
+        var p = round.Pairings[pairing];
+        if (p.IsBye || p.Done) return false;
+        if (player == 1) p.Wins1++; else p.Wins2++;
+        p.Done = Math.Max(p.Wins1, p.Wins2) >= GamesToWin;
+        return true;
+    }
+
+    /// <summary>Out of time: the match ends with the score as it stands. Level is a draw, which a bracket match cannot be.</summary>
+    public bool EndMatch(int pairing)
+    {
+        var round = CurrentRound;
+        if (round == null || pairing < 0 || pairing >= round.Pairings.Count) return false;
+        var p = round.Pairings[pairing];
+        if (p.IsBye || p.Done || (Phase == PhaseBracket && p.Wins1 == p.Wins2)) return false;
+        p.Done = true;
         return true;
     }
 
@@ -241,7 +312,7 @@ public sealed class Tournament
         if (!CurrentRoundComplete) return false;
         if (Phase == PhaseSwiss)
         {
-            if (Rounds.Count < SwissRounds && Players.Count(p => !p.Dropped) >= 2) { Rounds.Add(PairSwiss(random)); return true; }
+            if (Rounds.Count < SwissRounds && Players.Count(p => !p.Dropped) >= 2) { Rounds.Add(PairSwiss(random, shuffle: false)); return true; }
             int cut = EffectiveCut();
             var standings = Standings();
             if (cut >= 2) StartBracket(standings.Where(s => !s.Dropped).Take(cut).Select(s => s.Id).ToList());
@@ -253,7 +324,8 @@ public sealed class Tournament
             var last = Bracket[^1].Pairings;
             if (last.Count == 1) { Phase = PhaseDone; Champion = last[0].Winner; return true; }
             var next = new Round();
-            for (int i = 0; i < last.Count; i += 2) next.Pairings.Add(BracketPairing(last[i].Winner, last[i + 1].Winner));
+            foreach (var (first, second) in Feeders(last.Count, Bracket.Count - 1))
+                next.Pairings.Add(BracketPairing(last[first].Winner, second < 0 ? 0 : last[second].Winner));
             Bracket.Add(next);
             NumberTables(next);
             return true;
@@ -263,10 +335,11 @@ public sealed class Tournament
 
     // ---------------------------------------------------------------- pairing
 
-    private Round PairSwiss(Random random)
+    private Round PairSwiss(Random random, bool shuffle)
     {
+        // Before anything is played the standings are the players as listed, so round one pairs the tables as they sit.
         var order = Standings().Where(s => !s.Dropped).Select(s => s.Id).ToList();
-        if (Rounds.Count == 0) Shuffle(order, random);
+        if (Rounds.Count == 0 && shuffle) Shuffle(order, random);
 
         var played = new HashSet<(int, int)>();
         var hadBye = new HashSet<int>();
@@ -321,7 +394,21 @@ public sealed class Tournament
         return false;
     }
 
-    /// <summary>The bracket for these players, best first: 1 plays the lowest seed, and 1 and 2 can only meet in the final.</summary>
+    /// <summary>
+    /// A knockout from the start: the players two by two in this order, so with two players at every table everyone
+    /// plays in the first round. Only an odd player out goes through without a match.
+    /// </summary>
+    private void StartKnockout(List<int> order)
+    {
+        var round = new Round();
+        for (int i = 0; i < order.Count; i += 2) round.Pairings.Add(BracketPairing(order[i], i + 1 < order.Count ? order[i + 1] : 0));
+        Bracket.Clear();
+        Bracket.Add(round);
+        NumberTables(round);
+        Phase = PhaseBracket;
+    }
+
+    /// <summary>The top cut for these players, best first: 1 plays the lowest seed, and 1 and 2 can only meet in the final.</summary>
     private void StartBracket(List<int> seeds)
     {
         int size = 2;
@@ -348,10 +435,12 @@ public sealed class Tournament
         return new Pairing { P1 = a, P2 = b, Done = b == 0 };      // an empty side: the player goes through
     }
 
-    private static void NumberTables(Round round)
+    /// <summary>Gives each match of a round its table: the tournament's own tables in order, then any others.</summary>
+    private void NumberTables(Round round)
     {
-        int table = 0;
-        foreach (var p in round.Pairings) p.Table = p.IsBye ? 0 : ++table;
+        var free = Tables.Concat(Enumerable.Range(1, GameState.MatchCount).Where(n => !Tables.Contains(n))).ToList();
+        int next = 0;
+        foreach (var p in round.Pairings) p.Table = p.IsBye || next >= free.Count ? 0 : free[next++];
     }
 
     private static void Shuffle(List<int> list, Random random)
@@ -369,6 +458,8 @@ public sealed class Tournament
     {
         var copy = new Tournament { Name = Name, Format = Format, SwissRounds = SwissRounds, TopCut = TopCut, Phase = Phase, Champion = Champion };
         copy.Players.AddRange(Players.Select(p => new Entrant { Id = p.Id, Name = p.Name, Dropped = p.Dropped }));
+        copy.Tables.AddRange(Tables);
+        copy.Before.AddRange(Before.Select(b => new TableBefore { Title = b.Title, Hidden = b.Hidden, Seats = b.Seats, Names = (string[])b.Names.Clone() }));
         copy.Rounds.AddRange(Rounds.Select(CloneRound));
         copy.Bracket.AddRange(Bracket.Select(CloneRound));
         return copy;
@@ -381,7 +472,8 @@ public sealed class Tournament
         return copy;
     }
 
-    public void Write(Utf8JsonWriter w)
+    /// <param name="forSave">The save file also keeps the tables as they were before the tournament.</param>
+    public void Write(Utf8JsonWriter w, bool forSave = false)
     {
         w.WriteStartObject();
         w.WriteString("name", Name);
@@ -401,8 +493,27 @@ public sealed class Tournament
             w.WriteEndObject();
         }
         w.WriteEndArray();
+        w.WriteStartArray("tables");
+        foreach (int table in Tables) w.WriteNumberValue(table);
+        w.WriteEndArray();
         WriteRounds(w, "rounds", Rounds);
         WriteRounds(w, "bracket", Bracket);
+        if (forSave && Before.Count > 0)
+        {
+            w.WriteStartArray("before");
+            foreach (var b in Before)
+            {
+                w.WriteStartObject();
+                w.WriteString("title", b.Title);
+                w.WriteBoolean("hidden", b.Hidden);
+                w.WriteNumber("seats", b.Seats);
+                w.WriteStartArray("names");
+                foreach (string name in b.Names) w.WriteStringValue(name);
+                w.WriteEndArray();
+                w.WriteEndObject();
+            }
+            w.WriteEndArray();
+        }
         w.WriteEndObject();
     }
 
@@ -455,6 +566,23 @@ public sealed class Tournament
             });
         }
         if (t.Players.Count < 2) return null;
+        if (GameState.Property(src, "tables") is { ValueKind: JsonValueKind.Array } tables)
+            foreach (var table in tables.EnumerateArray())
+                if (GameState.Whole(table, 0) is int n && n >= 1 && n <= GameState.MatchCount && !t.Tables.Contains(n)) t.Tables.Add(n);
+        if (GameState.Property(src, "before") is { ValueKind: JsonValueKind.Array } before && before.GetArrayLength() == GameState.MatchCount)
+            foreach (var b in before.EnumerateArray())
+            {
+                var names = GameState.Property(b, "names");
+                t.Before.Add(new TableBefore
+                {
+                    Title = GameState.Text(GameState.Property(b, "title"), GameState.DefaultTitle(t.Before.Count)),
+                    Hidden = GameState.Property(b, "hidden").ValueKind == JsonValueKind.True,
+                    Seats = Math.Clamp(GameState.Whole(GameState.Property(b, "seats"), GameState.CommanderSeats), 2, GameState.CommanderSeats),
+                    Names = names.ValueKind == JsonValueKind.Array
+                        ? names.EnumerateArray().Take(GameState.MaxSeats).Select((n, seat) => GameState.Text(n, GameState.DefaultName(seat))).ToArray()
+                        : Array.Empty<string>(),
+                });
+            }
         var known = t.Players.Select(p => p.Id).ToHashSet();
         ReadRounds(GameState.Property(src, "rounds"), t.Rounds, known);
         ReadRounds(GameState.Property(src, "bracket"), t.Bracket, known);

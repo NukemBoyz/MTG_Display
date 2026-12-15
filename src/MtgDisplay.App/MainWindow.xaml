@@ -1,7 +1,7 @@
 <Window x:Class="MtgDisplay.App.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="MTG Display" Width="1340" Height="900" MinWidth="1120" MinHeight="780"
+        Title="MTG Display" Width="1340" Height="900" MinWidth="1200" MinHeight="780"
         Style="{StaticResource AppWindow}" WindowStartupLocation="CenterScreen"
         Icon="pack://application:,,,/MTG_Display;component/Assets/MTG_Cards.ico">
     <Grid>
@@ -144,6 +144,8 @@
                             <RadioButton x:Name="Seats2" GroupName="Seats" Style="{StaticResource Segment}" Content="2" Tag="2" MinWidth="48"/>
                             <RadioButton x:Name="Seats3" GroupName="Seats" Style="{StaticResource Segment}" Content="3" Tag="3" MinWidth="48"/>
                             <RadioButton x:Name="Seats4" GroupName="Seats" Style="{StaticResource Segment}" Content="4" Tag="4" MinWidth="48"/>
+                            <Button x:Name="SeatsAllButton" Content="Same at every table" Style="{StaticResource Quiet}" Margin="10,0,0,0"
+                                    ToolTip="Give every table as many players as this one: pick 2 for one-against-one Commander"/>
                         </StackPanel>
                     </Grid>
 
@@ -229,21 +231,47 @@
                 <Border Style="{StaticResource Panel}" Padding="18,14,18,16">
                     <DockPanel>
                         <TextBlock DockPanel.Dock="Top" Text="Players" Style="{StaticResource Heading}"/>
-                        <TextBlock DockPanel.Dock="Top" Text="One name on each line." Style="{StaticResource Dim}" FontSize="13" Margin="0,2,0,10"/>
+                        <TextBlock DockPanel.Dock="Top" Style="{StaticResource Dim}" FontSize="13" Margin="0,2,0,10" TextWrapping="Wrap"
+                                   Text="Everyone at a table that is shown on the scoreboard. To leave a table out, hide it on the Life counters tab; names are changed there too."/>
                         <TextBlock DockPanel.Dock="Bottom" x:Name="PlayerCountText" Text="No players yet" Style="{StaticResource Dim}" Margin="0,10,0,0"/>
-                        <TextBox x:Name="PlayersBox" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top" Padding="8,8"
-                                 FontSize="16" TextWrapping="NoWrap"/>
+                        <Border Style="{StaticResource Raised}" Padding="12,6,4,6">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+                                <StackPanel x:Name="SeatRows" Margin="0,0,8,0"/>
+                            </ScrollViewer>
+                        </Border>
                     </DockPanel>
                 </Border>
                 <Border Grid.Column="2" Style="{StaticResource Panel}" Padding="22,16,22,18">
+                    <DockPanel>
+                    <!-- always in view, whatever the window's height: what will happen, and the button that does it -->
+                    <StackPanel DockPanel.Dock="Bottom">
+                        <TextBlock x:Name="SetupPlanText" Style="{StaticResource Dim}" TextWrapping="Wrap" Margin="0,12,0,0" Text=""/>
+                        <TextBlock x:Name="SetupProblemText" Foreground="{StaticResource DangerText}" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed"/>
+                        <Button x:Name="StartTournamentButton" Content="Start tournament" Style="{StaticResource Primary}" MinWidth="220" MinHeight="52" FontSize="16"
+                                HorizontalAlignment="Left" Margin="0,12,0,0"/>
+                    </StackPanel>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
                     <StackPanel>
                         <TextBlock Text="New tournament" Style="{StaticResource Heading}" FontSize="20"/>
-                        <TextBlock x:Name="SetupGameText" Text="Magic, best of three" Style="{StaticResource Dim}" FontSize="13" Margin="0,2,0,16"/>
+                        <TextBlock x:Name="SetupGameText" Text="Magic, best of three" Style="{StaticResource Dim}" FontSize="13" Margin="0,2,0,12"/>
 
-                        <TextBlock Text="EVENT NAME" Style="{StaticResource Caption}" Margin="0,0,0,6"/>
-                        <TextBox x:Name="EventNameBox" MaxLength="40" Text="Friday Night" HorizontalAlignment="Left" Width="420"/>
+                        <WrapPanel>
+                            <StackPanel Margin="0,0,28,0">
+                                <TextBlock Text="EVENT NAME" Style="{StaticResource Caption}" Margin="0,0,0,6"/>
+                                <TextBox x:Name="EventNameBox" MaxLength="40" Text="Friday Night" HorizontalAlignment="Left" Width="330"/>
+                            </StackPanel>
+                            <StackPanel>
+                                <TextBlock Text="WHO PLAYS WHOM FIRST" Style="{StaticResource Caption}" Margin="0,0,0,6"/>
+                                <StackPanel Orientation="Horizontal">
+                                    <RadioButton x:Name="SeedSeated" GroupName="Seed" Style="{StaticResource Segment}" Content="As they sit now" IsChecked="True"
+                                                 ToolTip="Round one is every table shown, with the two players who are sitting at it"/>
+                                    <RadioButton x:Name="SeedRandom" GroupName="Seed" Style="{StaticResource Segment}" Content="Drawn at random"
+                                                 ToolTip="The same players and tables, but who plays whom is drawn"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </WrapPanel>
 
-                        <TextBlock Text="FORMAT" Style="{StaticResource Caption}" Margin="0,18,0,6"/>
+                        <TextBlock Text="FORMAT" Style="{StaticResource Caption}" Margin="0,14,0,6"/>
                         <StackPanel Orientation="Horizontal">
                             <RadioButton x:Name="FormatSwiss" GroupName="Format" Style="{StaticResource Segment}" Content="Swiss rounds + top cut" IsChecked="True"/>
                             <RadioButton x:Name="FormatKnockout" GroupName="Format" Style="{StaticResource Segment}" Content="Knockout bracket only"/>
@@ -251,8 +279,9 @@
                         <TextBlock x:Name="FormatHint" Style="{StaticResource Dim}" FontSize="13" TextWrapping="Wrap" Margin="0,8,0,0"
                                    Text="Everybody plays every round against someone with a similar record. Then the best players go into a knockout bracket."/>
 
-                        <StackPanel x:Name="SwissOptions">
-                            <TextBlock Text="SWISS ROUNDS" Style="{StaticResource Caption}" Margin="0,18,0,6"/>
+                        <WrapPanel x:Name="SwissOptions">
+                            <StackPanel Margin="0,0,28,0">
+                            <TextBlock Text="SWISS ROUNDS" Style="{StaticResource Caption}" Margin="0,14,0,6"/>
                             <StackPanel Orientation="Horizontal">
                                 <RadioButton x:Name="RoundsAuto" GroupName="Rounds" Style="{StaticResource Segment}" Content="Usual number" Tag="0" IsChecked="True"/>
                                 <RadioButton x:Name="Rounds2" GroupName="Rounds" Style="{StaticResource Segment}" Content="2" Tag="2"/>
@@ -261,27 +290,21 @@
                                 <RadioButton x:Name="Rounds5" GroupName="Rounds" Style="{StaticResource Segment}" Content="5" Tag="5"/>
                                 <RadioButton x:Name="Rounds6" GroupName="Rounds" Style="{StaticResource Segment}" Content="6" Tag="6"/>
                             </StackPanel>
-                            <TextBlock Text="TOP CUT AFTER THE ROUNDS" Style="{StaticResource Caption}" Margin="0,18,0,6"/>
+                            </StackPanel>
+                            <StackPanel>
+                            <TextBlock Text="TOP CUT AFTER THE ROUNDS" Style="{StaticResource Caption}" Margin="0,14,0,6"/>
                             <StackPanel Orientation="Horizontal">
                                 <RadioButton x:Name="CutNone" GroupName="Cut" Style="{StaticResource Segment}" Content="None" Tag="0"/>
                                 <RadioButton x:Name="Cut2" GroupName="Cut" Style="{StaticResource Segment}" Content="Final (top 2)" Tag="2"/>
                                 <RadioButton x:Name="Cut4" GroupName="Cut" Style="{StaticResource Segment}" Content="Top 4" Tag="4" IsChecked="True"/>
                                 <RadioButton x:Name="Cut8" GroupName="Cut" Style="{StaticResource Segment}" Content="Top 8" Tag="8"/>
                             </StackPanel>
-                        </StackPanel>
-                        <StackPanel x:Name="KnockoutOptions" Visibility="Collapsed">
-                            <TextBlock Text="WHO PLAYS WHOM FIRST" Style="{StaticResource Caption}" Margin="0,18,0,6"/>
-                            <StackPanel Orientation="Horizontal">
-                                <RadioButton x:Name="SeedRandom" GroupName="Seed" Style="{StaticResource Segment}" Content="Drawn at random" IsChecked="True"/>
-                                <RadioButton x:Name="SeedTyped" GroupName="Seed" Style="{StaticResource Segment}" Content="In the order typed (best first)"/>
                             </StackPanel>
-                        </StackPanel>
+                        </WrapPanel>
 
-                        <TextBlock x:Name="SetupPlanText" Style="{StaticResource Dim}" TextWrapping="Wrap" Margin="0,20,0,0" Text=""/>
-                        <TextBlock x:Name="SetupProblemText" Foreground="{StaticResource DangerText}" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed"/>
-                        <Button x:Name="StartTournamentButton" Content="Start tournament" Style="{StaticResource Primary}" MinWidth="220" MinHeight="52" FontSize="16"
-                                HorizontalAlignment="Left" Margin="0,14,0,0"/>
                     </StackPanel>
+                    </ScrollViewer>
+                    </DockPanel>
                 </Border>
             </Grid>
 
@@ -365,20 +388,34 @@
                                      ToolTip="Pairings and standings during the rounds, the bracket in the top cut"/>
                         <RadioButton x:Name="ViewRules" GroupName="View" Style="{StaticResource Segment}" Content="Rules"/>
                     </StackPanel>
+                    <!-- while the rules are on the screen the way back takes the place of the page buttons -->
+                    <Button DockPanel.Dock="Right" x:Name="BackButton" Content="Back to life counters" Style="{StaticResource Primary}" MinWidth="228"
+                            Visibility="Collapsed" ToolTip="Take the rules off the scoreboard"/>
                     <Button DockPanel.Dock="Right" x:Name="NextPageButton" Content="›" FontSize="22" MinWidth="52" Padding="0,0,0,4" ToolTip="Next page"/>
                     <TextBlock DockPanel.Dock="Right" x:Name="PageText" Text="Page 1 of 4" FontSize="16" FontWeight="SemiBold" MinWidth="124" TextAlignment="Center" VerticalAlignment="Center"/>
                     <Button DockPanel.Dock="Right" x:Name="PreviousPageButton" Content="‹" FontSize="22" MinWidth="52" Padding="0,0,0,4" ToolTip="Previous page"/>
                 </DockPanel>
                 <DockPanel Grid.Row="2" LastChildFill="False">
-                    <TextBlock DockPanel.Dock="Left" Text="Change page by itself" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                    <TextBlock DockPanel.Dock="Left" Text="CYCLE" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="0,0,10,0"
+                               ToolTip="The scoreboard changes by itself: every page of life counters, then the tournament, then the rules"/>
                     <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
                         <RadioButton x:Name="CycleOff" GroupName="Cycle" Style="{StaticResource Segment}" Content="Off" Tag="0" IsChecked="True"/>
                         <RadioButton x:Name="Cycle15" GroupName="Cycle" Style="{StaticResource Segment}" Content="15 s" Tag="15"/>
                         <RadioButton x:Name="Cycle30" GroupName="Cycle" Style="{StaticResource Segment}" Content="30 s" Tag="30"/>
                         <RadioButton x:Name="Cycle60" GroupName="Cycle" Style="{StaticResource Segment}" Content="60 s" Tag="60"/>
                     </StackPanel>
-                    <Button DockPanel.Dock="Left" x:Name="BackButton" Content="Back to life counters" Style="{StaticResource Primary}" MinWidth="230" Margin="28,0,0,0"
-                            Visibility="Collapsed" ToolTip="Take the rules off the scoreboard"/>
+                    <TextBlock DockPanel.Dock="Left" Text="THROUGH" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="18,0,10,0"/>
+                    <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+                        <!-- each of the three is on or off by itself: click one to leave it out of the cycle -->
+                        <RadioButton x:Name="CyclePagesButton" GroupName="CyclePages" Style="{StaticResource Segment}" Content="Pages" IsChecked="True" Margin="0,0,4,0"
+                                     ToolTip="Every page of life counters. Click to leave them out of the cycle"/>
+                        <RadioButton x:Name="CycleTournamentButton" GroupName="CycleTournament" Style="{StaticResource Segment}" Content="Tournament" IsChecked="True" Margin="0,0,4,0"
+                                     ToolTip="The pairings and standings, or the bracket, while a tournament is running. Click to leave it out of the cycle"/>
+                        <RadioButton x:Name="CycleRulesButton" GroupName="CycleRules" Style="{StaticResource Segment}" Content="Rules" IsChecked="True"
+                                     ToolTip="The rules sheet picked on the Rules tab. Click to leave it out of the cycle"/>
+                    </StackPanel>
+                    <Button DockPanel.Dock="Right" x:Name="CodesButton" Content="Hide QR codes" Margin="8,0,0,0" MinWidth="150"
+                            ToolTip="Leave the phone QR codes off the scoreboard, on this PC's screen and on the web page"/>
                     <Button DockPanel.Dock="Right" x:Name="HidePageButton" Content="Hide this page" Margin="8,0,0,0"
                             ToolTip="Take the matches on this page off the scoreboard, for example when their round is over"/>
                     <Button DockPanel.Dock="Right" x:Name="ResetPageButton" Content="Reset life on this page"/>

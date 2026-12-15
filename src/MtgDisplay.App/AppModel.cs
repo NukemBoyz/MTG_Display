@@ -67,8 +67,13 @@ public sealed class AppModel
     /// <summary>The scoreboard page being shown, from 0.</summary>
     public int Page { get; private set; }
 
-    /// <summary>Seconds between automatic page changes; 0 is off.</summary>
+    /// <summary>Seconds between automatic changes of what the scoreboard shows; 0 is off.</summary>
     public int CycleSeconds { get; private set; }
+
+    /// <summary>What the automatic change goes through: the pages of life counters, the tournament and the rules sheet.</summary>
+    public bool CyclePages { get; private set; } = true;
+    public bool CycleTournament { get; private set; } = true;
+    public bool CycleRules { get; private set; } = true;
 
     /// <summary>What the scoreboard shows: life counters, the tournament or a rules sheet.</summary>
     public string View { get; private set; } = DisplaySnapshot.Life;
@@ -94,7 +99,7 @@ public sealed class AppModel
         State = store.Snapshot();
         RulesSheet = Rules.SheetFor(State.LifeMode);
         Publish();
-        _cycle.Tick += (_, _) => NextPage();
+        _cycle.Tick += (_, _) => CycleStep();
         store.Changed += () =>
         {
             if (Interlocked.Exchange(ref _refreshQueued, 1) == 0) _ui.BeginInvoke(Refresh);
@@ -128,6 +133,7 @@ public sealed class AppModel
         if (view == DisplaySnapshot.Tournament && State.Tournament == null) view = DisplaySnapshot.Life;
         if (view == DisplaySnapshot.RulesView && View != DisplaySnapshot.RulesView) ViewBeforeRules = View;
         View = view is DisplaySnapshot.Tournament or DisplaySnapshot.RulesView ? view : DisplaySnapshot.Life;
+        RestartCycle();
         Changed();
     }
 
@@ -148,12 +154,66 @@ public sealed class AppModel
     {
         int count = PageCount;
         Page = ((page % count) + count) % count;
-        if (_cycle.IsEnabled) { _cycle.Stop(); _cycle.Start(); }   // a manual change gives the new page its full time
+        RestartCycle();
         Changed();
     }
 
     public void NextPage() => SetPage(Page + 1);
     public void PreviousPage() => SetPage(Page - 1);
+
+    /// <summary>A change made by hand gives what is now on the screen its full time.</summary>
+    private void RestartCycle()
+    {
+        if (_cycle.IsEnabled) { _cycle.Stop(); _cycle.Start(); }
+    }
+
+    /// <summary>Leaves the pages of life counters, the tournament or the rules out of the automatic change, or puts them back.</summary>
+    public void SetCycleStops(bool pages, bool tournament, bool rules)
+    {
+        CyclePages = pages; CycleTournament = tournament; CycleRules = rules;
+        // Leaving out what is on the screen right now moves on to the next thing straight away.
+        if (CycleSeconds > 0 && !CycleStops().Any(s => s.View == View))
+        {
+            CycleStep();
+            RestartCycle();
+        }
+        Changed();
+    }
+
+    /// <summary>
+    /// Everything the automatic change shows, in order: each page of life counters, then the tournament when one is
+    /// running, then the rules sheet that is picked. Whatever the operator left out is not in the list.
+    /// </summary>
+    public List<(string View, int Page)> CycleStops()
+    {
+        var stops = new List<(string, int)>();
+        if (CyclePages && Paging.Visible(State).Count > 0)
+            for (int page = 0; page < PageCount; page++) stops.Add((DisplaySnapshot.Life, page));
+        if (CycleTournament && State.Tournament != null) stops.Add((DisplaySnapshot.Tournament, Page));
+        if (CycleRules) stops.Add((DisplaySnapshot.RulesView, Page));
+        return stops;
+    }
+
+    /// <summary>
+    /// One step of the automatic change: on to the next thing in the list, and round again after the last. When what
+    /// is on the screen is not in the list (the operator left it out, or put it there by hand), the next thing after
+    /// its place in the order is shown.
+    /// </summary>
+    public void CycleStep()
+    {
+        var stops = CycleStops();
+        if (stops.Count == 0) return;
+        // Where each view stands in the order: the pages of life counters, then the tournament, then the rules.
+        int Place(string view, int page) => view == DisplaySnapshot.Life ? page : view == DisplaySnapshot.Tournament ? int.MaxValue - 1 : int.MaxValue;
+        int here = Place(View, Page);
+        int at = stops.FindIndex(s => Place(s.View, s.Page) > here);
+        var next = stops[Math.Max(at, 0)];
+        if (next.View == View && (View != DisplaySnapshot.Life || next.Page == Page)) return;      // the only thing in the list is already showing
+        if (next.View == DisplaySnapshot.RulesView && View != DisplaySnapshot.RulesView) ViewBeforeRules = View;
+        View = next.View;
+        if (next.View == DisplaySnapshot.Life) Page = next.Page;
+        Changed();
+    }
 
     public void SetCycle(int seconds)
     {

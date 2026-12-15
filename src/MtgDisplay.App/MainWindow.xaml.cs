@@ -74,6 +74,8 @@ public partial class MainWindow : Window
         _seats = Enumerable.Range(0, GameState.MaxSeats).Select(seat => new SeatCard(this, seat)).ToArray();
         foreach (var choice in new[] { Seats2, Seats3, Seats4 })
             choice.Click += (_, _) => { if (!_loading) model.Store.SetSeats(_selected, int.Parse((string)choice.Tag, CultureInfo.InvariantCulture)); };
+        SeatsAllButton.Click += (_, _) => model.Store.SetSeatsEverywhere(model.State.SeatsAt(_selected));
+        CodesButton.Click += (_, _) => model.Store.SetHideCodes(!model.State.HideCodes);
         HideMatchButton.Click += (_, _) => model.Store.SetHidden(_selected, !model.State.Matches[_selected].Hidden);
         ResetMatchButton.Click += (_, _) => model.Store.ResetLife(_selected);
         GoToPageButton.Click += (_, _) =>
@@ -93,6 +95,10 @@ public partial class MainWindow : Window
         BackButton.Click += (_, _) => model.BackFromRules();
         PreviousPageButton.Click += (_, _) => model.PreviousPage();
         NextPageButton.Click += (_, _) => model.NextPage();
+        // Pages, Tournament and Rules are each on or off: a click flips the one clicked.
+        CyclePagesButton.Click += (_, _) => { if (!_loading) model.SetCycleStops(!model.CyclePages, model.CycleTournament, model.CycleRules); };
+        CycleTournamentButton.Click += (_, _) => { if (!_loading) model.SetCycleStops(model.CyclePages, !model.CycleTournament, model.CycleRules); };
+        CycleRulesButton.Click += (_, _) => { if (!_loading) model.SetCycleStops(model.CyclePages, model.CycleTournament, !model.CycleRules); };
         foreach (var choice in new[] { CycleOff, Cycle15, Cycle30, Cycle60 })
             choice.Click += (_, _) => model.SetCycle(int.Parse((string)choice.Tag, CultureInfo.InvariantCulture));
         HidePageButton.Click += (_, _) => model.Store.SetHidden(model.PageMatches, true);
@@ -137,7 +143,7 @@ public partial class MainWindow : Window
             foreach (var choice in new[] { CommanderButton, GiantButton, KingsButton })
             {
                 choice.IsEnabled = state.Tournament == null;
-                choice.ToolTip = state.Tournament == null ? null : "Tournament tables seat two players. End the tournament to play this.";
+                choice.ToolTip = state.Tournament == null ? null : "A tournament keeps the game it started with. End the tournament to play this.";
             }
 
             ListHeading.Text = tables ? "Tables" : "Matches";
@@ -154,7 +160,11 @@ public partial class MainWindow : Window
             Cycle15.IsChecked = _model.CycleSeconds == 15;
             Cycle30.IsChecked = _model.CycleSeconds == 30;
             Cycle60.IsChecked = _model.CycleSeconds == 60;
+            CyclePagesButton.IsChecked = _model.CyclePages;
+            CycleTournamentButton.IsChecked = _model.CycleTournament;
+            CycleRulesButton.IsChecked = _model.CycleRules;
             HidePageButton.IsEnabled = ResetPageButton.IsEnabled = shown > 0;
+            CodesButton.Content = state.HideCodes ? "Show QR codes" : "Hide QR codes";
             BoardButton.Content = _board == null ? "Open scoreboard" : "Close scoreboard";
             BoardButton.Style = (Style)FindResource(_board == null ? "Primary" : typeof(Button));
             FullScreenButton.IsEnabled = _board != null;
@@ -164,7 +174,9 @@ public partial class MainWindow : Window
             ViewTournament.IsChecked = _model.View == DisplaySnapshot.Tournament;
             ViewRules.IsChecked = _model.View == DisplaySnapshot.RulesView;
             ViewTournament.IsEnabled = state.Tournament != null;
-            BackButton.Visibility = _model.View == DisplaySnapshot.RulesView ? Visibility.Visible : Visibility.Collapsed;
+            bool rulesShowing = _model.View == DisplaySnapshot.RulesView;
+            BackButton.Visibility = rulesShowing ? Visibility.Visible : Visibility.Collapsed;
+            PreviousPageButton.Visibility = NextPageButton.Visibility = PageText.Visibility = rulesShowing ? Visibility.Collapsed : Visibility.Visible;
             BackButton.Content = BackLabel;
         }
         finally { _loading = false; }
@@ -202,6 +214,8 @@ public partial class MainWindow : Window
             DuelPanel.Visibility = pod ? Visibility.Collapsed : Visibility.Visible;
             PodPanel.Visibility = pod ? Visibility.Visible : Visibility.Collapsed;
             SeatsPanel.Visibility = commander ? Visibility.Visible : Visibility.Collapsed;
+            SeatsPanel.IsEnabled = state.Tournament == null;        // tournament tables are one against one
+            SeatsPanel.ToolTip = state.Tournament == null ? null : "Tournament tables seat two players.";
             var (small, big) = _model.Steps;
             if (pod)
             {

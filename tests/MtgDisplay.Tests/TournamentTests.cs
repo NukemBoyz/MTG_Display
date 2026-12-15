@@ -249,17 +249,180 @@ public class TournamentTests
     }
 
     [Fact]
-    public void A_bracket_that_is_not_full_gives_the_best_seeds_a_bye()
+    public void A_knockout_plays_everyone_in_the_first_round_and_only_an_odd_winner_waits()
     {
-        _store.StartTournament("Knockout", Eight.Take(5), Tournament.Knockout, 0, 8, keepOrder: true);
+        // Six players as listed: three matches at once, nobody sits the first round out.
+        _store.StartTournament("Knockout", Eight.Take(6), Tournament.Knockout, 0, 8, keepOrder: true);
         var t = T;
-        Assert.Equal((Tournament.PhaseBracket, "Quarterfinals", 0), (t.Phase, t.StageName, t.TopCut));
-        // Seeds 1 to 5 in the order typed: 1 bye, 4 v 5, 2 bye, 3 bye.
-        Assert.Equal(new[] { (1, 0, true), (4, 5, false), (2, 0, true), (3, 0, true) }, t.Bracket[0].Pairings.Select(p => (p.P1, p.P2, p.Done)));
-        Assert.Equal(new[] { 0, 1, 0, 0 }, t.Bracket[0].Pairings.Select(p => p.Table));
+        Assert.Equal((Tournament.PhaseBracket, "Round of 6", 0), (t.Phase, t.StageName, t.TopCut));
+        Assert.Equal(new[] { (1, 2, false), (3, 4, false), (5, 6, false) }, t.Bracket[0].Pairings.Select(p => (p.P1, p.P2, p.Done)));
+        Assert.Equal(new[] { 1, 2, 3 }, t.Bracket[0].Pairings.Select(p => p.Table));
+        Assert.Equal(3, Paging.Visible(_store.Snapshot()).Count);
+        Assert.Equal("Start the semifinals", t.NextStep);
+
+        FirstPlayersWin();
+        _store.AdvanceTournament();
+        // Three winners: two play, the last one goes through to the final.
+        Assert.Equal(new[] { (1, 3, false, 1), (5, 0, true, 0) }, T.Bracket[1].Pairings.Select(p => (p.P1, p.P2, p.Done, p.Table)));
+        Assert.Equal(("Semifinals", "Start the final", "Semifinal"), (T.StageName, T.NextStep, _store.Snapshot().Matches[0].Title));
+        _store.ReportResult(0, 1, 2, 0);
+        _store.AdvanceTournament();
+        Assert.Equal(new[] { (3, 5) }, T.Bracket[2].Pairings.Select(p => (p.P1, p.P2)));
+        _store.ReportResult(0, 0, 2, 0);
+        _store.AdvanceTournament();
+        Assert.Equal((Tournament.PhaseDone, 5), (T.Phase, T.Champion));
+    }
+
+    [Fact]
+    public void A_match_is_scored_game_by_game_and_two_wins_end_it()
+    {
+        _store.StartTournament(null, Eight.Take(4), Tournament.Swiss, 2, 2, keepOrder: true);
+        Pairing P(int index) => T.CurrentRound!.Pairings[index];
+        _store.AddGame(0, 1);
+        Assert.Equal((1, 0, false, 0), (P(0).Wins1, P(0).Wins2, P(0).Done, P(0).Winner));
+        Assert.All(T.Standings(), s => Assert.Equal(0, s.Points));       // a match under way is not in the standings yet
+        _store.AddGame(0, 2);
+        Assert.Equal((1, 1, false), (P(0).Wins1, P(0).Wins2, P(0).Done));
+        _store.AddGame(0, 2);
+        Assert.Equal((1, 2, true, P(0).P2), (P(0).Wins1, P(0).Wins2, P(0).Done, P(0).Winner));
+        _store.AddGame(0, 2); _store.AddGame(0, 1); _store.AddGame(0, 3);
+        Assert.Equal((1, 2), (P(0).Wins1, P(0).Wins2));                 // over: no more games, and there is no player 3
+
+        // Out of time in a Swiss round: 1 – 1 ends as a draw, a point each.
+        _store.AddGame(1, 1); _store.AddGame(1, 2);
+        Assert.False(T.CurrentRoundComplete);
+        _store.EndMatch(1);
+        Assert.Equal((true, 0, true), (P(1).Done, P(1).Winner, T.CurrentRoundComplete));
+        Assert.Equal(new[] { 3, 1, 1, 0 }, T.Standings().Select(s => s.Points));
+        _store.ClearResult(1);
+        Assert.Equal((0, 0, false), (P(1).Wins1, P(1).Wins2, P(1).Done));
+        _store.AddGame(1, 1); _store.AddGame(1, 1);
+
+        // The final needs a winner: it cannot end level, but it can end 1 – 0.
+        _store.AdvanceTournament(); FirstPlayersWin(); _store.AdvanceTournament();
+        Assert.Equal(Tournament.PhaseBracket, T.Phase);
+        _store.EndMatch(0);
+        Assert.False(P(0).Done);
+        _store.AddGame(0, 2);
+        _store.EndMatch(0);
+        Assert.Equal((true, P(0).P2), (P(0).Done, P(0).Winner));
+    }
+
+    [Fact]
+    public void An_odd_number_of_matches_takes_turns_at_who_waits()
+    {
+        Assert.Empty(Tournament.Feeders(1, 0));
+        Assert.Equal(new[] { (0, 1), (2, 3) }, Tournament.Feeders(4, 0));
+        Assert.Equal(new[] { (0, 1), (2, 3), (4, -1) }, Tournament.Feeders(5, 0));      // after round one the last winner waits
+        Assert.Equal(new[] { (0, -1), (1, 2) }, Tournament.Feeders(3, 1));              // then the first: the one who waited plays
+        Assert.Equal(new[] { (0, 1), (2, -1) }, Tournament.Feeders(3, 2));
+
+        // Ten players: 5 matches, then 2 and one waiting, then 1 and one waiting, then the final.
+        _store.StartTournament(null, Enumerable.Range(1, 10).Select(i => "P" + i), Tournament.Knockout, 0, 0, keepOrder: true);
+        var sizes = new List<string>();
+        while (T.Phase == Tournament.PhaseBracket)
+        {
+            sizes.Add($"{T.StageName}: {T.CurrentRound!.Pairings.Count(p => !p.IsBye)} + {T.CurrentRound.Pairings.Count(p => p.IsBye)}");
+            FirstPlayersWin();
+            _store.AdvanceTournament();
+        }
+        Assert.Equal(new[] { "Round of 10: 5 + 0", "Round of 5: 2 + 1", "Semifinals: 1 + 1", "Final: 1 + 0" }, sizes);
+        Assert.Equal(1, T.Champion);
+        // Nobody was waved through twice: player 9 waited in round two and played in the semifinal.
+        Assert.Equal(new[] { (1, 0), (5, 9) }, T.Bracket[2].Pairings.Select(p => (p.P1, p.P2)));
+    }
+
+    [Fact]
+    public void A_tournament_takes_the_players_at_the_tables_that_are_shown_and_puts_them_back_at_the_end()
+    {
+        string[] names = { "Ivan", "Jade", "Kofi", "Lena", "Ava", "Ben" };
+        for (int i = 0; i < 6; i++) _store.SetName(i / 2, i % 2 + 1, names[i]);
+        _store.SetTitle(1, "Feature");
+        _store.SetHidden(Enumerable.Range(3, 17), true);                // tables 1 to 3 are shown: six players
+        _store.SetHidden(1, true);                                      // and table 2 is left out: four
+        Assert.Equal(new[] { ("Ivan", 1), ("Jade", 1), ("Ava", 3), ("Ben", 3) }, _store.Snapshot().TournamentSeats());
+
+        Assert.Null(_store.StartTournament("Friday", Tournament.Knockout, 0, 0, random: false));
+        var t = T;
+        Assert.Equal((4, "1,3"), (t.Players.Count, string.Join(",", t.Tables)));
+        // Round one is the tables as they sit, at their own tables, both at once.
+        Assert.Equal(new[] { ("Ivan", "Jade", 1), ("Ava", "Ben", 3) }, t.Bracket[0].Pairings.Select(p => (t.NameOf(p.P1), t.NameOf(p.P2), p.Table)));
+        var state = _store.Snapshot();
+        Assert.Equal(new[] { 0, 2 }, Paging.Visible(state));
+        Assert.Equal(("Semifinal", "Ava", "Ben"), (state.Matches[2].Title, state.Matches[2].Players[0].Name, state.Matches[2].Players[1].Name));
+
+        _store.ReportResult(0, 2, 0, 0);
         _store.ReportResult(1, 0, 2, 0);
         _store.AdvanceTournament();
-        Assert.Equal(new[] { (1, 5), (2, 3) }, T.Bracket[1].Pairings.Select(p => (p.P1, p.P2)));
+        state = _store.Snapshot();
+        Assert.Equal(new[] { 0 }, Paging.Visible(state));               // the final is at the tournament's first table
+        Assert.Equal(("Final", "Ivan", "Ben"), (state.Matches[0].Title, state.Matches[0].Players[0].Name, state.Matches[0].Players[1].Name));
+        _store.Adjust(0, 1, -7);
+
+        // The save file remembers where everybody sat; phones and OBS are not sent it.
+        Assert.Equal(20, JsonDocument.Parse(_store.Snapshot().ToJson(forSave: true)).RootElement.GetProperty("tournament").GetProperty("before").GetArrayLength());
+        Assert.False(JsonDocument.Parse(_store.Snapshot().ToJson()).RootElement.GetProperty("tournament").TryGetProperty("before", out _));
+        var again = GameState.FromJson(_store.Snapshot().ToJson(forSave: true));
+        Assert.Equal((20, "Feature", "1,3"), (again.Tournament!.Before.Count, again.Tournament.Before[1].Title, string.Join(",", again.Tournament.Tables)));
+
+        state = _store.EndTournament();
+        Assert.Null(state.Tournament);
+        Assert.Equal(new[] { 0, 2 }, Paging.Visible(state));            // the same tables as before, table 2 still left out
+        Assert.Equal(("#1", "Ivan", "Jade", 20), (state.Matches[0].Title, state.Matches[0].Players[0].Name, state.Matches[0].Players[1].Name, state.Matches[0].Players[0].Life));
+        Assert.Equal(("Feature", "Kofi", "Lena", true), (state.Matches[1].Title, state.Matches[1].Players[0].Name, state.Matches[1].Players[1].Name, state.Matches[1].Hidden));
+        Assert.Equal(("#3", "Ava", "Ben"), (state.Matches[2].Title, state.Matches[2].Players[0].Name, state.Matches[2].Players[1].Name));
+    }
+
+    [Fact]
+    public void Seats_nobody_named_get_a_number_of_their_own_and_a_draw_mixes_the_same_tables()
+    {
+        _store.SetHidden(Enumerable.Range(4, 16), true);                // four tables, nobody named
+        _store.SetName(0, 2, "Jade");
+        Assert.Equal(new[] { "Player 1", "Jade", "Player 3", "Player 4", "Player 5", "Player 6", "Player 7", "Player 8" },
+            _store.Snapshot().TournamentSeats().Select(s => s.Name));
+
+        Assert.Null(_store.StartTournament(null, Tournament.Swiss, 0, 4, random: true));
+        var t = T;
+        Assert.Equal((8, 3, 4), (t.Players.Count, t.SwissRounds, t.Rounds[0].Pairings.Count));
+        Assert.Equal(new[] { 1, 2, 3, 4 }, t.Rounds[0].Pairings.Select(p => p.Table));
+        Assert.Equal(Enumerable.Range(1, 8), t.Rounds[0].Pairings.SelectMany(p => new[] { p.P1, p.P2 }).OrderBy(id => id));
+        _store.EndTournament();
+
+        _store.SetHidden(Enumerable.Range(0, 20), true);
+        Assert.Contains("Show at least one table", _store.StartTournament(null, Tournament.Swiss, 0, 0, random: false));
+    }
+
+    [Fact]
+    public void Commander_can_be_a_one_against_one_tournament()
+    {
+        _store.SetLifeMode(GameState.Commander);
+        _store.SetSeatsEverywhere(2);
+        Assert.Equal(2, _store.Snapshot().SeatsAt(7));
+        _store.SetSeats(1, 4);                                          // one pod of four among the duels
+        _store.SetHidden(Enumerable.Range(2, 18), true);
+        Assert.Equal(6, _store.Snapshot().TournamentSeats().Count);
+
+        Assert.Null(_store.StartTournament("Duel Commander", Tournament.Knockout, 0, 0, random: false));
+        var state = _store.Snapshot();
+        Assert.Equal(3, T.Bracket[0].Pairings.Count);                   // the pod of four became two matches
+        Assert.Equal(new[] { 1, 2, 3 }, T.Bracket[0].Pairings.Select(p => p.Table));
+        Assert.Equal((2, 2, 40), (state.SeatsAt(1), state.SeatsAt(2), state.Matches[2].Players[1].Life));
+        Assert.Equal(2, _store.SetSeats(0, 4).SeatsAt(0));              // tournament tables stay one against one
+        Assert.Equal(GameState.Commander, _store.SetLifeMode(GameState.Kings).LifeMode);
+
+        state = _store.EndTournament();
+        Assert.Equal((2, 4, "0,1"), (state.SeatsAt(0), state.SeatsAt(1), string.Join(",", Paging.Visible(state))));
+    }
+
+    [Fact]
+    public void The_scoreboard_can_leave_the_qr_codes_out_and_the_save_file_remembers()
+    {
+        Assert.False(_store.Snapshot().HideCodes);
+        var state = _store.SetHideCodes(true);
+        Assert.True(state.HideCodes);
+        Assert.True(GameState.FromJson(state.ToJson(forSave: true)).HideCodes);
+        Assert.False(JsonDocument.Parse(state.ToJson()).RootElement.TryGetProperty("hideCodes", out _));   // phones and OBS: the shape they know
+        Assert.False(_store.SetHideCodes(false).HideCodes);
     }
 
     [Fact]
@@ -277,12 +440,13 @@ public class TournamentTests
     }
 
     [Fact]
-    public void Tournaments_and_commander_do_not_mix_and_bad_entries_are_refused()
+    public void Tournaments_and_team_games_do_not_mix_and_bad_entries_are_refused()
     {
         Assert.Contains("at least two", _store.StartTournament(null, new[] { "Ava", "  " }, Tournament.Swiss, 0, 0, false));
         Assert.Contains("at most 40", _store.StartTournament(null, Enumerable.Range(1, 41).Select(i => "P" + i), Tournament.Swiss, 0, 0, false));
-        _store.SetLifeMode(GameState.Commander);
+        _store.SetLifeMode(GameState.Kings);                             // the team games have no tournament
         Assert.Contains("Switch the game", _store.StartTournament(null, Eight, Tournament.Swiss, 0, 0, false));
+        Assert.Contains("Switch the game", _store.StartTournament(null, Tournament.Swiss, 0, 0, random: false));
         Assert.Null(_store.Snapshot().Tournament);
 
         _store.SetLifeMode(GameState.YuGiOh);

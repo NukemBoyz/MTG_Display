@@ -9,12 +9,7 @@ namespace MtgDisplay.App;
 // The Tournament and Rules tabs of the operator console.
 public partial class MainWindow
 {
-    /// <summary>The results the operator can pick for a match: games won by the player on the left and on the right.</summary>
-    private static readonly (string Label, int Wins1, int Wins2)[] Results =
-    {
-        ("2–0", 2, 0), ("2–1", 2, 1), ("1–0", 1, 0), ("Draw", 1, 1), ("0–1", 0, 1), ("1–2", 1, 2), ("0–2", 0, 2),
-    };
-
+    private string? _seatsDrawn;            // the player list of the setup page as it was last drawn
     private string? _tournamentDrawn;       // the tournament as it was last drawn, so phone life changes do not rebuild the rows
     private string? _rulesDrawn;
 
@@ -22,14 +17,13 @@ public partial class MainWindow
 
     private void WireTournament()
     {
-        PlayersBox.TextChanged += (_, _) => RenderSetup();
-        foreach (var choice in new[] { FormatSwiss, FormatKnockout, RoundsAuto, Rounds2, Rounds3, Rounds4, Rounds5, Rounds6, CutNone, Cut2, Cut4, Cut8, SeedRandom, SeedTyped })
+        foreach (var choice in new[] { FormatSwiss, FormatKnockout, RoundsAuto, Rounds2, Rounds3, Rounds4, Rounds5, Rounds6, CutNone, Cut2, Cut4, Cut8, SeedSeated, SeedRandom })
             choice.Click += (_, _) => RenderSetup();
         StartTournamentButton.Click += (_, _) =>
         {
-            string? problem = _model.Store.StartTournament(EventNameBox.Text, EnteredPlayers(),
+            string? problem = _model.Store.StartTournament(EventNameBox.Text,
                 FormatKnockout.IsChecked == true ? Tournament.Knockout : Tournament.Swiss, Picked(RoundsAuto, Rounds2, Rounds3, Rounds4, Rounds5, Rounds6),
-                Picked(CutNone, Cut2, Cut4, Cut8), SeedTyped.IsChecked == true);
+                Picked(CutNone, Cut2, Cut4, Cut8), random: SeedRandom.IsChecked == true);
             SetupProblemText.Text = problem ?? "";
             SetupProblemText.Visibility = problem == null ? Visibility.Collapsed : Visibility.Visible;
         };
@@ -38,46 +32,77 @@ public partial class MainWindow
         {
             var t = _model.State.Tournament;
             if (t == null) return;
+            string after = t.Before.Count > 0
+                ? "Everyone goes back to the table they started at, with fresh life totals."
+                : "The tables keep the names and life totals they have.";
             string body = t.Phase == Tournament.PhaseDone
-                ? "The results are cleared so a new tournament can be set up. The tables keep the names and life totals they have."
-                : "The tournament stops here and its pairings and results are cleared. The tables keep the names and life totals they have. This cannot be undone.";
+                ? "The results are cleared so a new tournament can be set up. " + after
+                : "The tournament stops here and its pairings and results are cleared. " + after + " This cannot be undone.";
             if (WindowTools.Confirm(this, "End the tournament?", body, "End tournament", danger: t.Phase != Tournament.PhaseDone))
                 _model.Store.EndTournament();
         };
     }
-
-    private List<string> EnteredPlayers() =>
-        PlayersBox.Text.Split('\n').Select(line => line.Trim()).Where(line => line.Length > 0).ToList();
 
     private static int Picked(params RadioButton[] choices) =>
         int.Parse((string)(choices.FirstOrDefault(c => c.IsChecked == true) ?? choices[0]).Tag, CultureInfo.InvariantCulture);
 
     private void RenderSetup()
     {
-        if (PlayersBox == null || SetupPlanText == null) return;       // the window is still being built
+        if (SeatRows == null || SetupPlanText == null) return;       // the window is still being built
         var state = _model.State;
-        int players = EnteredPlayers().Count;
+        var seats = state.TournamentSeats();
+        int players = seats.Count, tables = seats.Select(s => s.Table).Distinct().Count();
         bool knockout = FormatKnockout.IsChecked == true;
-        bool commander = !GameState.IsDuel(state.LifeMode);      // Commander and the team games: no tournament
-        PlayerCountText.Text = players == 0 ? "No players yet" : Count(players, "player", "players");
-        SetupGameText.Text = commander ? $"{GameState.GameName(state.LifeMode)} is being played" : $"{GameState.GameName(state.LifeMode)}, matches are best of three";
+        bool seated = SeedSeated.IsChecked == true;
+        bool wrongGame = !GameState.HasTournaments(state.LifeMode);      // the team games: no tournament
+        bool commander = state.LifeMode == GameState.Commander;
+
+        // The player list: one line for each table shown, with the people sitting at it.
+        string drawn = string.Join("\n", seats.Select(s => s.Table.ToString(CultureInfo.InvariantCulture) + "\t" + s.Name)) + "\n" + string.Join("\t", state.Matches.Select(m => m.Title));
+        if (drawn != _seatsDrawn)
+        {
+            _seatsDrawn = drawn;
+            SeatRows.Children.Clear();
+            foreach (var table in seats.GroupBy(s => s.Table))
+            {
+                var row = new DockPanel { MinHeight = 34, Tag = "seats" };
+                var badge = new Border
+                {
+                    Width = 30, Height = 24, CornerRadius = new CornerRadius(6), Background = MatchColors.AccentBrush(table.Key - 1), VerticalAlignment = VerticalAlignment.Center,
+                    Child = new TextBlock { Text = table.Key.ToString(CultureInfo.InvariantCulture), Foreground = new SolidColorBrush(Color.FromRgb(13, 15, 19)), FontWeight = FontWeights.Bold, FontSize = 13, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
+                };
+                DockPanel.SetDock(badge, Dock.Left);
+                row.Children.Add(badge);
+                row.Children.Add(new TextBlock
+                {
+                    Text = string.Join(table.Count() == 2 ? "   v   " : "  ·  ", table.Select(s => s.Name)), FontSize = 15, Margin = new Thickness(12, 0, 0, 0),
+                    VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
+                });
+                SeatRows.Children.Add(row);
+            }
+            if (players == 0)
+                SeatRows.Children.Add(new TextBlock { Text = "Every table is hidden.", Style = (Style)FindResource("Dim"), Margin = new Thickness(0, 8, 0, 0) });
+        }
+        PlayerCountText.Text = players == 0 ? "No players yet" : $"{Count(players, "player", "players")} at {Count(tables, "table", "tables")}";
+        SetupGameText.Text = wrongGame ? $"{GameState.GameName(state.LifeMode)} is being played"
+            : commander ? "Commander, one against one, matches are best of three"
+            : $"{GameState.GameName(state.LifeMode)}, matches are best of three";
         SwissOptions.Visibility = knockout ? Visibility.Collapsed : Visibility.Visible;
-        KnockoutOptions.Visibility = knockout ? Visibility.Visible : Visibility.Collapsed;
         FormatHint.Text = knockout
-            ? "Lose a match and you are out. If the bracket is not full, the first players get a bye in round one."
+            ? "Lose a match and you are out. Every table plays in the first round."
             : "Everybody plays every round against someone with a similar record. Then the best players go into a knockout bracket.";
 
+        bool ok = !wrongGame && players >= 2 && players <= Tournament.MaxPlayers;
         string plan;
-        if (commander) plan = "Tournaments are for two-player Magic or Yu-Gi-Oh. Switch the game (top right) to start one.";
-        else if (players < 2) plan = "Type at least two players on the left.";
-        else if (players > Tournament.MaxPlayers) plan = $"There are {GameState.MatchCount} tables, so at most {Tournament.MaxPlayers} players.";
+        if (wrongGame) plan = "Tournaments are one against one: Magic, Yu-Gi-Oh or Commander. Switch the game (top right) to start one.";
+        else if (players < 2) plan = "Show at least one table on the scoreboard (Life counters tab). Its players are the tournament's players.";
+        else if (players > Tournament.MaxPlayers) plan = $"There are {GameState.MatchCount} tables, so at most {Tournament.MaxPlayers} players. Hide some tables.";
         else if (knockout)
         {
-            int size = 2;
-            while (size < players) size *= 2;
-            plan = size == players
-                ? $"{players} players: a full bracket, {Count(size / 2, "table", "tables")} in the first round."
-                : $"{players} players in a bracket of {size}: {Count(size - players, "player gets", "players get")} a bye in the first round.";
+            int matches = players / 2, rounds = 0;
+            for (int left = players; left > 1; left = (left + 1) / 2) rounds++;
+            plan = $"{players} players: {Count(matches, "match", "matches")} at once in the first round, {Count(rounds, "round", "rounds")} to the champion."
+                + (players % 2 == 1 ? " One player sits the first round out." : "");
         }
         else
         {
@@ -88,9 +113,12 @@ public partial class MainWindow
                 + (players % 2 == 1 ? ", with one player on a bye each round" : "")
                 + (cut >= 2 ? $", then the top {cut} in a bracket." : ". The leader after the last round wins.");
         }
-        SetupPlanText.Text = plan + (commander || players < 2 || players > Tournament.MaxPlayers ? ""
-            : " Starting puts round one on the scoreboard tables with fresh life totals and hides the tables not in use.");
-        StartTournamentButton.IsEnabled = !commander && players >= 2 && players <= Tournament.MaxPlayers;
+        if (ok)
+            plan += (seated ? " Round one is the tables as they sit now" : " Round one is drawn at random") + ", with fresh life totals."
+                + (commander && seats.GroupBy(s => s.Table).Any(g => g.Count() > 2) ? " Tables with more than two players are split into one-against-one matches." : "")
+                + " Ending the tournament puts everyone back where they sat.";
+        SetupPlanText.Text = plan;
+        StartTournamentButton.IsEnabled = ok;
     }
 
     // ---------------------------------------------------------------- tournament: running it
@@ -131,7 +159,7 @@ public partial class MainWindow
             int open = round.Pairings.Count(p => !p.Done);
             TournamentNote.Text = open == 0
                 ? "Every result is in. A result can still be changed until the next step is started."
-                : $"Pick the games won at each table. {Count(open, "result", "results")} still to come.";
+                : $"Press Game won each time a player wins a game. A match is over at two wins (best of three). {Count(open, "match", "matches")} still to finish.";
             for (int i = 0; i < round.Pairings.Count; i++) PairingRows.Children.Add(PairingRow(t, round.Pairings[i], i));
         }
 
@@ -147,7 +175,8 @@ public partial class MainWindow
                 foreach (var p in r.Pairings.Where(p => p.P1 != 0))
                     StandingRows.Children.Add(new TextBlock
                     {
-                        Text = p.IsBye ? $"{t.NameOf(p.P1)}  –  bye" : p.Done ? $"{t.NameOf(p.P1)}  {p.Wins1}–{p.Wins2}  {t.NameOf(p.P2)}" : $"{t.NameOf(p.P1)}  v  {t.NameOf(p.P2)}",
+                        Text = p.IsBye ? $"{t.NameOf(p.P1)}  –  bye" : p.Done ? $"{t.NameOf(p.P1)}  {p.Wins1}–{p.Wins2}  {t.NameOf(p.P2)}"
+                            : p.Wins1 + p.Wins2 > 0 ? $"{t.NameOf(p.P1)}  {p.Wins1}–{p.Wins2}  {t.NameOf(p.P2)}  ·  playing" : $"{t.NameOf(p.P1)}  v  {t.NameOf(p.P2)}",
                         FontSize = 15, Margin = new Thickness(0, 3, 0, 3), TextTrimming = TextTrimming.CharacterEllipsis,
                     });
             }
@@ -166,6 +195,7 @@ public partial class MainWindow
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
         TextBlock Name(int id, int column, bool won) => Place(new TextBlock
         {
@@ -183,22 +213,51 @@ public partial class MainWindow
         }
         else
         {
+            // Scored game by game: "Game won" beside each player, the games so far between them.
             Name(p.P1, 1, p.Winner == p.P1);
-            var choices = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            foreach (var (label, wins1, wins2) in Results)
+            var score = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            Button Game(int player, int id)
             {
-                if (wins1 == wins2 && t.Phase == Tournament.PhaseBracket) continue;      // a bracket match needs a winner
-                var choice = new RadioButton
+                var game = new Button
                 {
-                    Content = label, GroupName = "Result" + index.ToString(CultureInfo.InvariantCulture), Style = (Style)FindResource("Segment"),
-                    MinWidth = 54, MinHeight = 40, Padding = new Thickness(8, 0, 8, 0), Tag = $"{index}:{wins1}:{wins2}",
-                    IsChecked = p.Done && p.Wins1 == wins1 && p.Wins2 == wins2,
+                    Content = "Game won", MinWidth = 104, MinHeight = 40, Padding = new Thickness(10, 0, 10, 0), IsEnabled = !p.Done,
+                    Tag = $"game{index}:{player}", ToolTip = p.Done ? "This match is over. Reset it to score it again." : $"{t.NameOf(id)} won a game",
                 };
-                choice.Click += (_, _) => _model.Store.ReportResult(index, wins1, wins2, 0);
-                choices.Children.Add(choice);
+                game.Click += (_, _) => _model.Store.AddGame(index, player);
+                return game;
             }
-            Place(choices, 2);
+            score.Children.Add(Game(1, p.P1));
+            score.Children.Add(new TextBlock
+            {
+                Text = $"{p.Wins1} – {p.Wins2}", FontSize = 22, FontWeight = FontWeights.Bold, MinWidth = 84, TextAlignment = TextAlignment.Center, Tag = "score" + index.ToString(CultureInfo.InvariantCulture),
+                VerticalAlignment = VerticalAlignment.Center, Foreground = p.Done ? accent : p.Wins1 + p.Wins2 > 0 ? _textMain : (Brush)FindResource("TextDim"),
+                ToolTip = p.Done ? "Final score in games" : "Games won so far, best of three",
+            });
+            score.Children.Add(Game(2, p.P2));
+            Place(score, 2);
             Name(p.P2, 3, p.Winner == p.P2);
+
+            var tools = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            // Out of time: the match ends as it stands. A bracket match needs a winner, so not while it is level.
+            bool level = p.Wins1 == p.Wins2, canEnd = !p.Done && !(level && t.Phase == Tournament.PhaseBracket);
+            var end = new Button
+            {
+                Content = "End match", Style = (Style)FindResource("Quiet"), MinHeight = 34, Padding = new Thickness(10, 0, 10, 0), FontSize = 13, Tag = "end" + index.ToString(CultureInfo.InvariantCulture),
+                IsEnabled = canEnd, Opacity = canEnd ? 1 : 0.35,
+                ToolTip = p.Done ? "This match is over" : !canEnd ? "A bracket match needs a winner" : level ? "Out of time: the match ends as a draw" : "Out of time: the match ends with the score as it stands",
+            };
+            end.Click += (_, _) => _model.Store.EndMatch(index);
+            tools.Children.Add(end);
+            // Pressed the wrong one? Reset puts the match back to 0 – 0, not played yet.
+            bool scored = p.Done || p.Wins1 + p.Wins2 > 0;
+            var reset = new Button
+            {
+                Content = "Reset", Style = (Style)FindResource("Quiet"), MinHeight = 34, Padding = new Thickness(10, 0, 10, 0), FontSize = 13, Tag = "reset" + index.ToString(CultureInfo.InvariantCulture),
+                IsEnabled = scored, Opacity = scored ? 1 : 0.35, ToolTip = "Back to 0 – 0: the match is not played yet",
+            };
+            reset.Click += (_, _) => _model.Store.ClearResult(index);
+            tools.Children.Add(reset);
+            Place(tools, 4);
         }
         return new Border { BorderBrush = (Brush)FindResource("PanelBorder"), BorderThickness = new Thickness(0, 0, 0, 1), Child = grid, Tag = "pairing" };
     }

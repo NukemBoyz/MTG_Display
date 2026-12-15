@@ -10,9 +10,15 @@
 <body class="board">
   <!-- Drawn for a 1920 x 1080 screen and scaled as one piece, like the app's own scoreboard window, which it follows. -->
   <div id="stage">
-    <div class="b-head"><span id="headText"></span><span class="stage" id="stageText"></span><span class="hint" id="hint">F11 for full screen</span></div>
+    <div class="b-head">
+      <span id="headText"></span><span class="stage" id="stageText"></span><span class="note" id="noteText"></span>
+      <span class="pages"><span class="pips" id="pips"></span><span id="pageText"></span></span>
+    </div>
     <div class="b-body" id="body"><div class="b-empty">Connecting…</div></div>
-    <div class="b-version" id="version"></div>
+    <div class="b-foot">
+      <span id="footText"></span>
+      <span class="right"><span id="hint">F11 for full screen</span><span id="version"></span></span>
+    </div>
   </div>
   <script src="/script.js"></script>
 </body>

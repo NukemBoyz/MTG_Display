@@ -243,6 +243,7 @@ public sealed class WebServer : IDisposable
             w.WriteString("rules", display.Rules);
             w.WriteNumber("page", page);
             w.WriteNumber("pageCount", Paging.PageCount(state));
+            w.WriteBoolean("hideCodes", state.HideCodes);
             w.WriteStartArray("pageMatches");
             foreach (int index in Paging.PageIndexes(state, page)) w.WriteNumberValue(index);
             w.WriteEndArray();

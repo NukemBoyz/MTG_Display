@@ -27,7 +27,7 @@ local network.
 
 ## Install and run
 
-1. Download `MTG_Display_Setup_2.1.0.exe` from Releases when available.
+1. Download `MTG_Display_Setup_2.2.0.exe` from Releases when available.
 2. Run Setup and approve the Windows administrator prompt.
 3. Leave **Allow phones on this local network to connect** selected. A desktop shortcut is optional.
 4. Open **MTG Display** from Start. The operator window and the scoreboard open.
@@ -68,17 +68,30 @@ overlay reading `/api/state` keeps working.
 | **Game** (top right) | **Magic · 20**, **Commander · 40**, **2-Headed Giant · 30**, **Kings · 20** or **Yu-Gi-Oh · 8000**. Switching sets every match to the new starting life, after a confirmation |
 | **Matches** (left) | All 20 matches with names and life. Click one to work on it. **Hide** / **Show** takes a match off or back on the scoreboard; the rest close ranks so there are no empty slots. **Show all** brings every match back |
 | The picked match (right) | Match title, names, and life: the big −/+ buttons (hold to repeat) or click the number and type an exact total. **Reset life** resets this match. Each player's QR code and link are here too |
-| **Scoreboard** (bottom) | Open or close the scoreboard window, full screen, **Showing: Life counters / Tournament / Rules**, previous / next page, change page by itself every 15, 30 or 60 seconds, **Reset life on this page**, **Hide this page** (for a finished round). While a rules sheet is on the screen a **Back to life counters** (or **Back to the tournament**) button is here, whichever tab you are on |
+| **Scoreboard** (bottom) | Open or close the scoreboard window, full screen, **Showing: Life counters / Tournament / Rules**, previous / next page, **Cycle** (see below), **Reset life on this page**, **Hide this page** (for a finished round) and **Hide QR codes**. While a rules sheet is on the screen a **Back to life counters** (or **Back to the tournament**) button takes the place of the page arrows, whichever tab you are on |
 | **Reset everything…** | Clears every title, name and life total, shows all matches and ends a tournament |
 
 Buttons are sized for a touch screen as well as a mouse. Changes made on phones
 show up here within a moment, and the other way round.
 
+**Cycle** changes what the scoreboard shows by itself every 15, 30 or 60
+seconds: each page of life counters, then the tournament (while one is
+running), then the rules sheet picked on the Rules tab, and round again. The
+three **Through** buttons (**Pages**, **Tournament**, **Rules**) are each on or
+off; click one to leave it out. Leaving out what is on the screen right now
+moves on at once.
+
+**Hide QR codes** takes the phone codes off the scoreboard, in the app's window
+and on the web page, and gives the room to the life totals. Phones that have
+already scanned keep working.
+
 ### Commander
 
 Pick **Commander · 40** as the game. Each table then seats two, three or four
 players (the **Players** buttons above the table), everyone starts at 40, and
-three tables fit on a scoreboard page.
+three tables fit on a scoreboard page. **Same at every table** gives every
+table as many players as the one you are looking at: pick **2** and press it
+for one-against-one Commander.
 
 <img src="docs/operator-commander.png" alt="A Commander table in the operator window: four players with life and commander damage" width="820">
 
@@ -127,36 +140,52 @@ rules sheet lists the points to agree on before you start.
 
 ### Tournaments
 
-For two-player Magic or Yu-Gi-Oh. Open the **Tournament** tab, type or paste
-the players (one name a line, 2 to 40), and choose:
+One against one: Magic, Yu-Gi-Oh, or Commander with two at a table. **The
+players are the people already sitting at the tables shown on the scoreboard**:
+put the names in on the Life counters tab, hide the tables that are not
+playing, and the **Tournament** tab lists who is in (2 to 40 players). Then
+choose:
 
-- **Swiss rounds + top cut** — the usual store and regional format for both
-  games. Everybody plays every round against someone with a similar record
-  (3 points a win, 1 a draw), nobody plays the same opponent twice, and with an
-  odd number one player a round sits out with a win. After the rounds the top
-  2, 4 or 8 go into a knockout bracket (or pick **None** and the standings
-  decide). **Usual number** of rounds is 3 for up to 8 players, 4 for up to
-  16, 5 for up to 32, 6 above that.
-- **Knockout bracket only** — for a small night. Seeded at random or in the
-  order typed; empty places become byes.
+- **Swiss rounds + top cut** — the usual store and regional format. Everybody
+  plays every round against someone with a similar record (3 points a win, 1 a
+  draw), nobody plays the same opponent twice, and with an odd number one
+  player a round sits out with a win. After the rounds the top 2, 4 or 8 go
+  into a knockout bracket (or pick **None** and the standings decide). **Usual
+  number** of rounds is 3 for up to 8 players, 4 for up to 16, 5 for up to 32,
+  6 above that.
+- **Knockout bracket only** — for a small night. Every table plays in the
+  first round; lose a match and you are out. When an odd number of winners is
+  left, one of them waits a round (never the same player twice in a row).
+- **Who plays whom first** — **As they sit now** makes round one the tables
+  exactly as they are; **Drawn at random** keeps the players and tables but
+  draws the pairings.
 
-**Start tournament** seats round one: each pairing gets a table (table 1, 2, …)
-with the players' names and fresh life totals, and the other tables are hidden.
-Players scan their table's QR codes as usual. When a match finishes, click the
-games won (2–0, 2–1, …) on its row; when every row has a result, **Start round
-N** seats the next one. Ties in the standings are broken by opponents' match
-win percentage, then game win percentage. **Drop** takes a player who has left
-out of later pairings.
+**Start tournament** seats round one with fresh life totals, so every match of
+the round is played at once. Players scan their table's QR codes as usual.
 
-<img src="docs/operator-tournament.png" alt="The Tournament tab: results for each table and the standings" width="820">
+Matches are best of three and are scored game by game: press **Game won**
+beside a player each time they win a game. The score counts up (1 – 0, 1 – 1,
+…) and the match is over at two wins. **End match** ends one with the score as
+it stands when time runs out (level is a draw in a Swiss round; a bracket match
+needs a winner). **Reset** puts a match back to 0 – 0 if the wrong button was
+pressed. When every match is finished, **Start round N** seats the next one.
+Ties in the standings are broken by opponents' match win percentage, then game
+win percentage. **Drop** takes a player who has left out of later pairings.
+
+<img src="docs/operator-tournament.png" alt="The Tournament tab: a Game won button for each player, the games so far, and the bracket" width="820">
 
 Choose **Showing: Tournament** to put the pairings and standings, or the
-bracket, on the scoreboard; **Life counters** brings the tables back.
+bracket, on the scoreboard; **Life counters** brings the tables back. A match
+that is being played shows each player's life total beside their name, with
+the games won so far in front of it from the second game on. Finished matches
+show the games won.
 
 ![The bracket on the scoreboard](docs/board-bracket.png)
 
-A tournament is saved with the matches, so closing the app does not lose it.
-Commander, Two-Headed Giant and Kings have no tournament mode.
+**End tournament** puts everyone back at the table they started at, with fresh
+life totals, so the next one can start straight away. A tournament is saved
+with the matches, so closing the app does not lose it. Two-Headed Giant and
+Kings have no tournament mode.
 
 ### Rules
 
@@ -179,7 +208,9 @@ Shows five matches at a time (three Commander or Two-Headed Giant tables, two
 Kings tables), scaled as one piece to whatever the window or TV
 is, from 720p to 4K. Each player gets a QR code linking to their own phone
 counter. Low totals turn red, so a table in trouble is visible from across the
-room.
+room, and a change to a life total shows beside it for a moment (**−5**,
+**+2**). The top line says which game is being played and which page is
+showing.
 
 Drag the scoreboard to the TV or projector, then press **Full screen** in the
 operator window (or F11, or double-click the scoreboard). Esc leaves full
@@ -330,8 +361,10 @@ them that way. Newer things only add to it: in Commander a match also has
 Kings a match has `seats` and `loser` (0, or the team that has lost) and each
 player `team`, `out` and, in Kings, `role` (`king` or `lord`) and for a king
 `protected`; a running tournament adds a
-`tournament` object; `GET /api/board` is the state plus what the scoreboard is
-showing and the standings (what the web-page scoreboard reads);
+`tournament` object (its pairings' `wins1` and `wins2` count up game by game
+while `done` is still false); `GET /api/board` is the state plus what the
+scoreboard is showing (`hideCodes` among it) and the standings (what the
+web-page scoreboard reads);
 `POST /api/match/<n>/commander-damage` takes `{player, from, delta}`.
 
 ---

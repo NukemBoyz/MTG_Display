@@ -116,8 +116,21 @@ public sealed class StateStore
     }
 
     /// <summary>Players at a Commander table, 2 to 4.</summary>
+    /// <summary>How many play at a Commander table. Tournament tables stay at two.</summary>
     public GameState SetSeats(int match, int seats) => !Valid(match) ? Snapshot() : Change(s =>
-        s.Matches[match].Seats = Math.Clamp(seats, 2, GameState.CommanderSeats));
+    {
+        if (s.Tournament == null) s.Matches[match].Seats = Math.Clamp(seats, 2, GameState.CommanderSeats);
+    });
+
+    /// <summary>The same number of players at every Commander table.</summary>
+    public GameState SetSeatsEverywhere(int seats) => Change(s =>
+    {
+        if (s.Tournament != null) return;
+        foreach (var m in s.Matches) m.Seats = Math.Clamp(seats, 2, GameState.CommanderSeats);
+    });
+
+    /// <summary>Leaves the phone QR codes off the scoreboard (the app's window and the web page), or puts them back.</summary>
+    public GameState SetHideCodes(bool hide) => Change(s => s.HideCodes = hide);
 
     public GameState SetNames(int match, string? player1, string? player2) => !Valid(match) ? Snapshot() : Change(s =>
     {
@@ -209,20 +222,46 @@ public sealed class StateStore
 
     // ---------------------------------------------------------------- tournament
 
+    private const string WrongGame = "Tournaments are one against one: Magic, Yu-Gi-Oh or Commander. Switch the game first.";
+
     /// <summary>
-    /// Starts a tournament and seats round one: each pairing gets a table with the players' names and fresh life
-    /// totals, and the tables not in use are hidden. Returns why it could not start, or null.
+    /// Starts a tournament for the players sitting at the tables shown on the scoreboard. Round one is those tables
+    /// as they sit (or, with <paramref name="random"/>, the same players drawn against each other), so every match
+    /// of the round is played at once. Each table gets fresh life totals. Returns why it could not start, or null.
+    /// </summary>
+    public string? StartTournament(string? name, string format, int swissRounds, int topCut, bool random)
+    {
+        string? problem = null;
+        Change(s =>
+        {
+            if (!GameState.HasTournaments(s.LifeMode)) { problem = WrongGame; return; }
+            var seats = s.TournamentSeats();
+            if (seats.Count < 2)
+            {
+                problem = "Show at least one table on the scoreboard. The players at the tables shown are the tournament's players.";
+                return;
+            }
+            var t = Tournament.Create(name, seats.Select(x => x.Name), format, swissRounds, topCut, keepOrder: !random, _random, out problem,
+                seats.Select(x => x.Table).Distinct());
+            if (t == null) return;
+            foreach (var m in s.Matches)
+                t.Before.Add(new TableBefore { Title = m.Title, Hidden = m.Hidden, Seats = m.Seats, Names = m.Players.Select(p => p.Name).ToArray() });
+            s.Tournament = t;
+            SeatRound(s);
+        });
+        return problem;
+    }
+
+    /// <summary>
+    /// Starts a tournament for a list of names and seats round one at tables 1, 2, 3 ...: each pairing gets a table
+    /// with the players' names and fresh life totals, and the tables not in use are hidden.
     /// </summary>
     public string? StartTournament(string? name, IEnumerable<string> players, string format, int swissRounds, int topCut, bool keepOrder)
     {
         string? problem = null;
         Change(s =>
         {
-            if (!GameState.IsDuel(s.LifeMode))
-            {
-                problem = "Tournaments are for two-player Magic or Yu-Gi-Oh. Switch the game first.";
-                return;
-            }
+            if (!GameState.HasTournaments(s.LifeMode)) { problem = WrongGame; return; }
             var t = Tournament.Create(name, players, format, swissRounds, topCut, keepOrder, _random, out problem);
             if (t == null) return;
             s.Tournament = t;
@@ -232,6 +271,12 @@ public sealed class StateStore
     }
 
     public GameState ReportResult(int pairing, int wins1, int wins2, int draws) => Change(s => s.Tournament?.Report(pairing, wins1, wins2, draws));
+
+    /// <summary>A game won at a tournament table by its first (1) or second (2) player; two wins end the match.</summary>
+    public GameState AddGame(int pairing, int player) => Change(s => s.Tournament?.AddGame(pairing, player));
+
+    /// <summary>Ends a tournament match with the score as it stands (out of time).</summary>
+    public GameState EndMatch(int pairing) => Change(s => s.Tournament?.EndMatch(pairing));
 
     public GameState ClearResult(int pairing) => Change(s => s.Tournament?.ClearResult(pairing));
 
@@ -243,8 +288,24 @@ public sealed class StateStore
         if (s.Tournament != null && s.Tournament.Advance(_random)) SeatRound(s);
     });
 
-    /// <summary>Forgets the tournament. The tables keep the names and life totals they have.</summary>
-    public GameState EndTournament() => Change(s => s.Tournament = null);
+    /// <summary>
+    /// Forgets the tournament and puts everyone back at the table they started at, with fresh life totals. A
+    /// tournament from an older save does not know where people sat: its tables stay as they are.
+    /// </summary>
+    public GameState EndTournament() => Change(s =>
+    {
+        var before = s.Tournament?.Before;
+        s.Tournament = null;
+        if (before == null || before.Count != GameState.MatchCount) return;
+        int life = GameState.StartingLife(s.LifeMode);
+        for (int i = 0; i < GameState.MatchCount; i++)
+        {
+            var m = s.Matches[i];
+            m.Title = before[i].Title; m.Hidden = before[i].Hidden; m.Seats = before[i].Seats;
+            for (int p = 0; p < m.Players.Length && p < before[i].Names.Length; p++) m.Players[p].Name = before[i].Names[p];
+            ResetTable(m, life);
+        }
+    });
 
     private static void SeatRound(GameState s)
     {
@@ -257,8 +318,9 @@ public sealed class StateStore
         {
             var m = s.Matches[p.Table - 1];
             m.Hidden = false;
+            m.Seats = 2;        // Commander: a tournament table is one against one
             m.Title = t.Phase == Tournament.PhaseBracket
-                ? Tournament.BracketRoundName(round.Pairings.Count)
+                ? Tournament.BracketRoundName(round.Pairings.Count, players: Tournament.PlayersIn(round))
                 : "Round " + t.Rounds.Count.ToString(CultureInfo.InvariantCulture);
             m.Players[0].Name = t.NameOf(p.P1);
             m.Players[1].Name = t.NameOf(p.P2);

@@ -7,7 +7,7 @@ namespace MtgDisplay.Core;
 
 public static class AppInfo
 {
-    /// <summary>The version from Directory.Build.props ("2.1.0"), shown in the app and on the web pages.</summary>
+    /// <summary>The version from Directory.Build.props ("2.2.0"), shown in the app and on the web pages.</summary>
     public static string Version { get; } = ReadVersion();
 
     private static string ReadVersion()
@@ -69,6 +69,9 @@ public sealed class GameState
     public string LifeMode { get; set; } = Magic;
     public MatchState[] Matches { get; } = new MatchState[MatchCount];
     public Tournament? Tournament { get; set; }
+
+    /// <summary>The scoreboard (the app's window and the web page) leaves the phone QR codes out.</summary>
+    public bool HideCodes { get; set; }
     public string UpdatedAt { get; set; } = "";
 
     public GameState()
@@ -84,8 +87,30 @@ public sealed class GameState
         YuGiOh => "Yu-Gi-Oh", Commander => "Commander", Giant => "Two-Headed Giant", Kings => "Kings", _ => "Magic",
     };
 
-    /// <summary>The one-against-one games, which are the ones a tournament can be run for.</summary>
+    /// <summary>The games that are always one against one.</summary>
     public static bool IsDuel(string? mode) => mode is not (Commander or Giant or Kings);
+
+    /// <summary>A tournament is one against one: Magic, Yu-Gi-Oh, or Commander played with two at a table.</summary>
+    public static bool HasTournaments(string? mode) => mode is not (Giant or Kings);
+
+    /// <summary>
+    /// The players a tournament started now would have: everyone sitting at a table that is shown on the scoreboard,
+    /// table by table. A seat that still has its starting name ("Player 2") gets a number of its own.
+    /// </summary>
+    public List<(string Name, int Table)> TournamentSeats()
+    {
+        var seats = new List<(string, int)>();
+        for (int i = 0; i < MatchCount; i++)
+        {
+            if (Matches[i].Hidden) continue;
+            for (int p = 0; p < SeatsAt(i); p++)
+            {
+                string name = Matches[i].Players[p].Name;
+                seats.Add((name == DefaultName(p) ? "Player " + (seats.Count + 1).ToString(CultureInfo.InvariantCulture) : name, i + 1));
+            }
+        }
+        return seats;
+    }
 
     /// <summary>Two teams face each other at every table (Two-Headed Giant and Kings).</summary>
     public static bool IsTeamGame(string? mode) => mode is Giant or Kings;
@@ -155,7 +180,7 @@ public sealed class GameState
 
     public GameState Clone()
     {
-        var copy = new GameState { LifeMode = LifeMode, UpdatedAt = UpdatedAt, Tournament = Tournament?.Clone() };
+        var copy = new GameState { LifeMode = LifeMode, UpdatedAt = UpdatedAt, Tournament = Tournament?.Clone(), HideCodes = HideCodes };
         for (int i = 0; i < MatchCount; i++)
         {
             var from = Matches[i]; var to = copy.Matches[i];
@@ -242,6 +267,7 @@ public sealed class GameState
             }
         }
         state.Tournament = Tournament.FromJson(Property(payload, "tournament"));
+        state.HideCodes = Property(payload, "hideCodes").ValueKind == JsonValueKind.True;
         return state;
     }
 
@@ -320,8 +346,9 @@ public sealed class GameState
         if (Tournament != null)
         {
             w.WritePropertyName("tournament");
-            Tournament.Write(w);
+            Tournament.Write(w, forSave);
         }
+        if (forSave) w.WriteBoolean("hideCodes", HideCodes);       // phones and OBS keep the shape they know; the scoreboard page reads it from /api/board
         w.WriteString("updated_at", UpdatedAt);
         w.WriteEndObject();
     }
