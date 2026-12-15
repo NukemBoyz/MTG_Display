@@ -309,6 +309,44 @@ public class TournamentTests
     }
 
     [Fact]
+    public void A_pairing_says_how_far_along_it_is_and_reads_as_one_line()
+    {
+        // Five players: two matches and one player waiting.
+        _store.StartTournament(null, new[] { "Ava", "Ben", "Carmen", "Dev", "Elena" }, Tournament.Knockout, 0, 0, keepOrder: true);
+        var round = T.CurrentRound!.Pairings;
+        Assert.Equal(new[] { "Ava  v  Ben", "Carmen  v  Dev", "Elena  –  bye" }, round.Select(T.Line));
+        Assert.Equal((false, false), (round[0].Started, round[0].Scored));
+        string before = T.Signature();
+
+        _store.AddGame(0, 2);                                   // under way: a score, not a result
+        Assert.Equal("Ava  0–1  Ben", T.Line(T.CurrentRound!.Pairings[0]));
+        Assert.Equal((true, true, false), (T.CurrentRound.Pairings[0].Started, T.CurrentRound.Pairings[0].Scored, T.CurrentRound.Pairings[0].Done));
+        Assert.NotEqual(before, T.Signature());                 // what a screen shows has changed
+
+        _store.ClearResult(0);
+        Assert.Equal(before, T.Signature());
+        Assert.False(T.CurrentRound!.Pairings[0].Scored);
+
+        // The bye cannot be scored, ended or reset, and nor can a match that is not there.
+        foreach (int pairing in new[] { 2, 3, -1 })
+        {
+            _store.AddGame(pairing, 1);
+            _store.EndMatch(pairing);
+            _store.ClearResult(pairing);
+        }
+        Assert.Equal(before, T.Signature());
+    }
+
+    [Fact]
+    public void The_bracket_is_as_many_rounds_as_halving_takes()
+    {
+        Assert.Equal(new[] { 1 }, Tournament.BracketCounts(1));
+        Assert.Equal(new[] { 4, 2, 1 }, Tournament.BracketCounts(4));
+        Assert.Equal(new[] { 5, 3, 2, 1 }, Tournament.BracketCounts(5));
+        Assert.Equal(new[] { 20, 10, 5, 3, 2, 1 }, Tournament.BracketCounts(20));
+    }
+
+    [Fact]
     public void An_odd_number_of_matches_takes_turns_at_who_waits()
     {
         Assert.Empty(Tournament.Feeders(1, 0));

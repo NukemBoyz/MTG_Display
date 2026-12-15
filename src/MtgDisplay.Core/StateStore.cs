@@ -229,40 +229,35 @@ public sealed class StateStore
     /// as they sit (or, with <paramref name="random"/>, the same players drawn against each other), so every match
     /// of the round is played at once. Each table gets fresh life totals. Returns why it could not start, or null.
     /// </summary>
-    public string? StartTournament(string? name, string format, int swissRounds, int topCut, bool random)
+    public string? StartTournament(string? name, string format, int swissRounds, int topCut, bool random) => Start(s =>
     {
-        string? problem = null;
-        Change(s =>
-        {
-            if (!GameState.HasTournaments(s.LifeMode)) { problem = WrongGame; return; }
-            var seats = s.TournamentSeats();
-            if (seats.Count < 2)
-            {
-                problem = "Show at least one table on the scoreboard. The players at the tables shown are the tournament's players.";
-                return;
-            }
-            var t = Tournament.Create(name, seats.Select(x => x.Name), format, swissRounds, topCut, keepOrder: !random, _random, out problem,
-                seats.Select(x => x.Table).Distinct());
-            if (t == null) return;
-            foreach (var m in s.Matches)
-                t.Before.Add(new TableBefore { Title = m.Title, Hidden = m.Hidden, Seats = m.Seats, Names = m.Players.Select(p => p.Name).ToArray() });
-            s.Tournament = t;
-            SeatRound(s);
-        });
-        return problem;
-    }
+        var seats = s.TournamentSeats();
+        if (seats.Count < 2)
+            return (null, "Show at least one table on the scoreboard. The players at the tables shown are the tournament's players.");
+        var t = Tournament.Create(name, seats.Select(x => x.Name), format, swissRounds, topCut, keepOrder: !random, _random, out string? problem,
+            seats.Select(x => x.Table).Distinct());
+        t?.Before.AddRange(s.Matches.Select(TableBefore.Of));
+        return (t, problem);
+    });
 
     /// <summary>
     /// Starts a tournament for a list of names and seats round one at tables 1, 2, 3 ...: each pairing gets a table
     /// with the players' names and fresh life totals, and the tables not in use are hidden.
     /// </summary>
-    public string? StartTournament(string? name, IEnumerable<string> players, string format, int swissRounds, int topCut, bool keepOrder)
+    public string? StartTournament(string? name, IEnumerable<string> players, string format, int swissRounds, int topCut, bool keepOrder) => Start(_ =>
+    {
+        var t = Tournament.Create(name, players, format, swissRounds, topCut, keepOrder, _random, out string? problem);
+        return (t, problem);
+    });
+
+    /// <summary>Puts a new tournament in place and seats its first round, or says why there is none.</summary>
+    private string? Start(Func<GameState, (Tournament? Made, string? Problem)> create)
     {
         string? problem = null;
         Change(s =>
         {
             if (!GameState.HasTournaments(s.LifeMode)) { problem = WrongGame; return; }
-            var t = Tournament.Create(name, players, format, swissRounds, topCut, keepOrder, _random, out problem);
+            (var t, problem) = create(s);
             if (t == null) return;
             s.Tournament = t;
             SeatRound(s);
@@ -300,10 +295,8 @@ public sealed class StateStore
         int life = GameState.StartingLife(s.LifeMode);
         for (int i = 0; i < GameState.MatchCount; i++)
         {
-            var m = s.Matches[i];
-            m.Title = before[i].Title; m.Hidden = before[i].Hidden; m.Seats = before[i].Seats;
-            for (int p = 0; p < m.Players.Length && p < before[i].Names.Length; p++) m.Players[p].Name = before[i].Names[p];
-            ResetTable(m, life);
+            before[i].PutBack(s.Matches[i]);
+            ResetTable(s.Matches[i], life);
         }
     });
 

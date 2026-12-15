@@ -17,6 +17,15 @@ public sealed class TableBefore
     public bool Hidden { get; set; }
     public int Seats { get; set; } = GameState.CommanderSeats;
     public string[] Names { get; set; } = Array.Empty<string>();
+
+    public static TableBefore Of(MatchState m) => new() { Title = m.Title, Hidden = m.Hidden, Seats = m.Seats, Names = m.Players.Select(p => p.Name).ToArray() };
+
+    /// <summary>Gives a table its title, its place on the scoreboard, its seats and its players' names back (not their life totals).</summary>
+    public void PutBack(MatchState m)
+    {
+        m.Title = Title; m.Hidden = Hidden; m.Seats = Seats;
+        for (int p = 0; p < m.Players.Length && p < Names.Length; p++) m.Players[p].Name = Names[p];
+    }
 }
 
 /// <summary>Two players at a table for one round. A player id of 0 is an empty side: the other player has a bye.</summary>
@@ -31,6 +40,12 @@ public sealed class Pairing
     public bool Done { get; set; }
 
     public bool IsBye => P1 == 0 || P2 == 0;
+
+    /// <summary>A game has been won, so there is a score to show: "1 – 0" while they play on.</summary>
+    public bool Started => Wins1 + Wins2 > 0;
+
+    /// <summary>The match has a score: it is over, or under way.</summary>
+    public bool Scored => Done || Started;
 
     /// <summary>The player who won, or 0 (not played yet, or drawn).</summary>
     public int Winner => !Done ? 0 : IsBye ? Math.Max(P1, P2) : Wins1 > Wins2 ? P1 : Wins2 > Wins1 ? P2 : 0;
@@ -133,6 +148,18 @@ public sealed class Tournament
         if (i < matches) pairs.Add((i, -1));
         return pairs;
     }
+
+    /// <summary>How many matches each bracket round has, from a first round of this many to the final: 5, 3, 2, 1.</summary>
+    public static List<int> BracketCounts(int firstRound)
+    {
+        var counts = new List<int> { firstRound };
+        while (counts[^1] > 1) counts.Add((counts[^1] + 1) / 2);
+        return counts;
+    }
+
+    /// <summary>A pairing on one line: "Ava  2–1  Ben", "Ava  v  Ben" before the first game, "Ava  –  bye".</summary>
+    public string Line(Pairing p) => p.IsBye ? $"{NameOf(p.P1)}  –  bye"
+        : p.Scored ? $"{NameOf(p.P1)}  {p.Wins1}–{p.Wins2}  {NameOf(p.P2)}" : $"{NameOf(p.P1)}  v  {NameOf(p.P2)}";
 
     /// <summary>What pressing the operator's big button does next, or null when the tournament is over.</summary>
     public string? NextStep
@@ -250,13 +277,14 @@ public sealed class Tournament
         return t;
     }
 
+    /// <summary>A pairing of the round being played that two players sit down for (not a bye), or null.</summary>
+    private Pairing? Match(int pairing) =>
+        CurrentRound is { } round && pairing >= 0 && pairing < round.Pairings.Count && !round.Pairings[pairing].IsBye ? round.Pairings[pairing] : null;
+
     /// <summary>Records the games won in a pairing of the round being played. Bracket matches need a winner.</summary>
     public bool Report(int pairing, int wins1, int wins2, int draws)
     {
-        var round = CurrentRound;
-        if (round == null || pairing < 0 || pairing >= round.Pairings.Count) return false;
-        var p = round.Pairings[pairing];
-        if (p.IsBye || wins1 < 0 || wins2 < 0 || draws < 0) return false;
+        if (Match(pairing) is not { } p || wins1 < 0 || wins2 < 0 || draws < 0) return false;
         if (Phase == PhaseBracket && wins1 == wins2) return false;
         p.Wins1 = wins1; p.Wins2 = wins2; p.Draws = draws; p.Done = true;
         return true;
@@ -268,10 +296,7 @@ public sealed class Tournament
     /// </summary>
     public bool AddGame(int pairing, int player)
     {
-        var round = CurrentRound;
-        if (round == null || pairing < 0 || pairing >= round.Pairings.Count || player is not (1 or 2)) return false;
-        var p = round.Pairings[pairing];
-        if (p.IsBye || p.Done) return false;
+        if (Match(pairing) is not { } p || p.Done || player is not (1 or 2)) return false;
         if (player == 1) p.Wins1++; else p.Wins2++;
         p.Done = Math.Max(p.Wins1, p.Wins2) >= GamesToWin;
         return true;
@@ -280,19 +305,15 @@ public sealed class Tournament
     /// <summary>Out of time: the match ends with the score as it stands. Level is a draw, which a bracket match cannot be.</summary>
     public bool EndMatch(int pairing)
     {
-        var round = CurrentRound;
-        if (round == null || pairing < 0 || pairing >= round.Pairings.Count) return false;
-        var p = round.Pairings[pairing];
-        if (p.IsBye || p.Done || (Phase == PhaseBracket && p.Wins1 == p.Wins2)) return false;
+        if (Match(pairing) is not { } p || p.Done || (Phase == PhaseBracket && p.Wins1 == p.Wins2)) return false;
         p.Done = true;
         return true;
     }
 
+    /// <summary>Back to 0 – 0, not played yet: for a result entered by mistake.</summary>
     public bool ClearResult(int pairing)
     {
-        var round = CurrentRound;
-        if (round == null || pairing < 0 || pairing >= round.Pairings.Count || round.Pairings[pairing].IsBye) return false;
-        var p = round.Pairings[pairing];
+        if (Match(pairing) is not { } p) return false;
         p.Wins1 = p.Wins2 = p.Draws = 0; p.Done = false;
         return true;
     }
@@ -470,6 +491,14 @@ public sealed class Tournament
         var copy = new Round();
         copy.Pairings.AddRange(round.Pairings.Select(p => p.Clone()));
         return copy;
+    }
+
+    /// <summary>Everything a screen shows of the tournament, as one string: while it stays the same nothing needs drawing again.</summary>
+    public string Signature()
+    {
+        using var buffer = new MemoryStream();
+        using (var w = new Utf8JsonWriter(buffer)) Write(w);
+        return Convert.ToBase64String(buffer.ToArray());
     }
 
     /// <param name="forSave">The save file also keeps the tables as they were before the tournament.</param>

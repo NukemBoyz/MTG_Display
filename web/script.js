@@ -313,6 +313,20 @@ function drawTeams(state, matches, page) {
  * The two life totals at a pairing's table while that match is being played. Nothing for a bye, a match whose result
  * is in, or (current false) a match of an earlier round, whose table has been dealt to someone else since.
  */
+// A pairing's state, in the words the app uses (Tournament.cs). A bye has one player; a match has "started" once a
+// game is won, so there is a score to show while they play on.
+const isBye = (p) => !p.p1 || !p.p2;
+const started = (p) => p.wins1 + p.wins2 > 0;
+const scored = (p) => p.done || started(p);
+const winnerOf = (p) => (!p.done ? 0 : isBye(p) ? p.p1 || p.p2 : p.wins1 > p.wins2 ? p.p1 : p.wins2 > p.wins1 ? p.p2 : 0);
+
+/** A pairing on one line: "Ava  2–1  Ben", "Ava  v  Ben" before the first game, "Ava  –  bye". */
+function pairingLine(p, nameOf) {
+  if (isBye(p)) return `${nameOf(p.p1)}  –  bye`;
+  return scored(p) ? `${nameOf(p.p1)}  ${p.wins1}–${p.wins2}  ${nameOf(p.p2)}` : `${nameOf(p.p1)}  v  ${nameOf(p.p2)}`;
+}
+
+/** The life totals at a pairing's table while that match is being played (not a bye, a finished match or an earlier round). */
 function lifeAt(state, p, current) {
   if (!current || !p || p.done || !p.p1 || !p.p2 || !p.table) return null;
   const match = state.matches[p.table - 1];
@@ -342,11 +356,11 @@ function drawSwiss(t, standings, nameOf, state) {
   const start = START[state.lifeMode] || 20, current = t.phase === "swiss";
   const playing = round.some((p) => lifeAt(state, p, current));
   let middle = !playing ? size * 4.2 : size * (state.lifeMode === "yugioh" ? 7.8 : 6.2);
-  if (playing && round.some((p) => !p.done && p.wins1 + p.wins2 > 0)) middle += size * 1.3;   // room for "1 – 1" between the life totals
+  if (playing && round.some((p) => !p.done && started(p))) middle += size * 1.3;   // room for "1 – 1" between the life totals
   const left = panel(0, 1070, t.phase === "done" ? "FINAL ROUND" : `ROUND ${t.rounds.length} PAIRINGS`);
   for (const p of round) {
-    const bye = !p.p1 || !p.p2;
-    const winner = !p.done || bye ? 0 : p.wins1 > p.wins2 ? p.p1 : p.wins2 > p.wins1 ? p.p2 : 0;
+    const bye = isBye(p);
+    const winner = bye ? 0 : winnerOf(p);
     const row = el("div", "t-row");
     row.style.cssText = `height:${rowHeight}px;font-size:${size}px;grid-template-columns:${size * 4.6}px 1fr ${middle}px 1fr`;
     const table = el("div", "table");
@@ -359,11 +373,10 @@ function drawSwiss(t, standings, nameOf, state) {
       // Being played: each player's life total beside their name, "v" between them.
       score = el("div", "lives");
       // Between them "v", or the games won so far once the first game of the match is over.
-      const games = p.wins1 + p.wins2 > 0;
+      const games = started(p);
       score.append(lifeWords(lives[0], start), el("span", "v" + (games ? " games" : ""), games ? `${p.wins1} – ${p.wins2}` : "v"), lifeWords(lives[1], start));
     } else {
-      const scored = p.done || p.wins1 + p.wins2 > 0;
-      score = el("div", "c" + (scored ? "" : " muted"), bye ? "" : scored ? `${p.wins1} – ${p.wins2}` : "v");
+      score = el("div", "c" + (scored(p) ? "" : " muted"), bye ? "" : scored(p) ? `${p.wins1} – ${p.wins2}` : "v");
     }
     const two = bye ? el("div", "muted", "sits out this round") : el("div", winner && winner === p.p2 ? "won" : "", nameOf(p.p2));
     if (bye) two.style.fontSize = size * 0.8 + "px";
@@ -471,17 +484,17 @@ function drawBracket(t, nameOf, state) {
 function bracketBox(p, height, nameOf, lives, start) {
   if (!p || (!p.p1 && !p.p2)) return el("div", "br-box b-card empty");
   const box = el("div", "br-box b-card");
-  const bye = !p.p1 || !p.p2;
+  const bye = isBye(p);
   if (height < 56) {
+    // Many matches in the first round: one line each. Being played: a life total beside each name.
     box.style.fontSize = clamp(height * 0.5, 11, 22) + "px";
     box.style.padding = "0 10px";
-    box.textContent = bye ? `${nameOf(p.p1)}  –  bye` : p.done ? `${nameOf(p.p1)}  ${p.wins1}–${p.wins2}  ${nameOf(p.p2)}`
-      : lives ? `${nameOf(p.p1)}  ♥︎${lives[0]}  ${p.wins1 + p.wins2 > 0 ? `${p.wins1}–${p.wins2}` : "v"}  ♥︎${lives[1]}  ${nameOf(p.p2)}`
-      : p.wins1 + p.wins2 > 0 ? `${nameOf(p.p1)}  ${p.wins1}–${p.wins2}  ${nameOf(p.p2)}` : `${nameOf(p.p1)}  v  ${nameOf(p.p2)}`;
+    box.textContent = !lives ? pairingLine(p, nameOf)
+      : `${nameOf(p.p1)}  ♥︎${lives[0]}  ${started(p) ? `${p.wins1}–${p.wins2}` : "v"}  ♥︎${lives[1]}  ${nameOf(p.p2)}`;
     return box;
   }
   box.style.fontSize = clamp(height * 0.26, 15, 34) + "px";
-  const winner = !p.done ? 0 : bye ? p.p1 : p.wins1 > p.wins2 ? p.p1 : p.p2;
+  const winner = winnerOf(p);
   for (const [id, wins, life] of [[p.p1, p.wins1, lives && lives[0]], [p.p2, p.wins2, lives && lives[1]]]) {
     const won = id && winner === id;
     const line = el("div", "br-line" + (won ? " won" : ""));
@@ -491,7 +504,7 @@ function bracketBox(p, height, nameOf, lives, start) {
     if (p.done && !bye) line.append(el("span", "w", String(wins)));
     else if (lives) {
       const both = el("span", "now");
-      if (p.wins1 + p.wins2 > 0) both.append(el("span", "g" + (wins > 0 ? " up" : ""), String(wins)));
+      if (started(p)) both.append(el("span", "g" + (wins > 0 ? " up" : ""), String(wins)));
       both.append(lifeWords(life, start));
       line.append(both);
     }
