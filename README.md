@@ -27,7 +27,7 @@ local network.
 
 ## Install and run
 
-1. Download `MTG_Display_Setup_2.2.0.exe` from [Releases](https://github.com/NukemBoyz/MTG_Display/releases/latest).
+1. Download `MTG_Display_Setup_2.2.1.exe` from [Releases](https://github.com/NukemBoyz/MTG_Display/releases/latest).
 2. Run Setup and approve the Windows administrator prompt.
 3. Leave **Allow phones on this local network to connect** selected. A desktop shortcut is optional.
 4. Open **MTG Display** from Start. The operator window and the scoreboard open.

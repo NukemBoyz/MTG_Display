@@ -7,7 +7,7 @@ namespace MtgDisplay.Core;
 
 public static class AppInfo
 {
-    /// <summary>The version from Directory.Build.props ("2.2.0"), shown in the app and on the web pages.</summary>
+    /// <summary>The version from Directory.Build.props ("2.2.1"), shown in the app and on the web pages.</summary>
     public static string Version { get; } = ReadVersion();
 
     private static string ReadVersion()
