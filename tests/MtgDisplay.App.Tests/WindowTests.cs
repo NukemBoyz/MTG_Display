@@ -1,6 +1,8 @@
+using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Media;
 using System.Windows.Threading;
 using MtgDisplay.App;
 using MtgDisplay.Core;
@@ -605,5 +607,65 @@ public class WindowTests : IClassFixture<WindowThread>
         Assert.True(Draws(board, "CardTemplate"));
         Assert.Equal((5, 2), (Cards(board).Count, Cards(board)[0].Players.Count));
         _ui.Do(() => board.Close());
+    }
+    // WPF's own switch for "the mouse is over this": the tests turn it on without moving the real mouse.
+    private static readonly DependencyPropertyKey MouseOver = (DependencyPropertyKey)typeof(UIElement)
+        .GetField("IsMouseOverPropertyKey", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+
+    private static IEnumerable<DependencyObject> Visuals(DependencyObject root)
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            yield return child;
+            foreach (var deeper in Visuals(child)) yield return deeper;
+        }
+    }
+
+    /// <summary>Every button in the window as "text [tag]", and whether its face is still painted with the mouse over it.</summary>
+    private List<(string Button, bool Painted)> UnderTheMouse() => _ui.Get(() =>
+    {
+        var root = (FrameworkElement)_window.Content;
+        root.Measure(new Size(1500, 900));          // lays the window out, which builds the rows of the match list
+        root.Arrange(new Rect(0, 0, 1500, 900));
+        root.UpdateLayout();
+        var found = new List<(string, bool)>();
+        foreach (var button in Visuals(root).OfType<ButtonBase>().ToList())
+        {
+            button.ApplyTemplate();
+            if (button.Template?.FindName("bd", button) is not Border face) continue;
+            button.SetValue(MouseOver, true);
+            found.Add(($"{button.Content} [{button.Tag as string}]", face.Background != null));
+            button.SetValue(MouseOver, false);
+        }
+        return found;
+    });
+
+    [Fact]
+    public void A_button_under_the_mouse_keeps_its_face_so_the_click_still_lands()
+    {
+        // A face with no background only catches the mouse on its text: the button flickers and clicks beside the text are lost.
+        var duel = UnderTheMouse();
+        Assert.Contains(duel, b => b.Button == "−5 [1:-big]");
+        Assert.Contains(duel, b => b.Button.StartsWith("Hide [", StringComparison.Ordinal));
+        Assert.Empty(duel.Where(b => !b.Painted).Select(b => b.Button));
+
+        Press("CommanderButton");
+        var pod = UnderTheMouse();
+        Assert.Contains(pod, b => b.Button == "+ []");
+        Assert.Empty(pod.Where(b => !b.Painted).Select(b => b.Button));
+
+        Press("MagicButton");
+        string[] names = { "Ava", "Ben", "Carmen", "Dev" };
+        for (int i = 0; i < 4; i++) _store.SetName(i / 2, i % 2 + 1, names[i]);
+        _store.SetHidden(Enumerable.Range(2, 18), true);
+        _ui.Do(() => { });
+        Press("StartTournamentButton");
+        Assert.NotNull(_store.Snapshot().Tournament);
+        Choose("TabTournament");
+        var tournament = UnderTheMouse();
+        Assert.Contains(tournament, b => b.Button == "Game won [game0:1]");
+        Assert.Contains(tournament, b => b.Button == "Reset [reset0]");
+        Assert.Empty(tournament.Where(b => !b.Painted).Select(b => b.Button));
     }
 }
