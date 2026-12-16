@@ -27,7 +27,7 @@ local network.
 
 ## Install and run
 
-1. Download `MTG_Display_Setup_2.2.0.exe` from Releases when available.
+1. Download `MTG_Display_Setup_2.2.0.exe` from [Releases](https://github.com/NukemBoyz/MTG_Display/releases/latest).
 2. Run Setup and approve the Windows administrator prompt.
 3. Leave **Allow phones on this local network to connect** selected. A desktop shortcut is optional.
 4. Open **MTG Display** from Start. The operator window and the scoreboard open.
@@ -309,7 +309,10 @@ builds Setup under `dist/installer/`. `-SkipInstaller` stops after the exe;
 comes from `Directory.Build.props` (keep `installer/MTG_Display.iss` in step).
 Publish the Setup executable as the primary release download. The GitHub Actions
 **Build Windows installer** workflow builds a downloadable artifact on manual
-runs and version tags; it does not publish a release automatically.
+runs and version tags; a pushed tag does not publish a release by itself. To
+publish one, run the workflow by hand (**Actions > Build Windows installer > Run
+workflow**) with the tag, for example `v2.2.0`, in **release_tag**: it builds
+that tag and attaches Setup to a new release.
 
 Before release, test install, upgrade over the previous version, phone access,
 and uninstall in a Windows VM, including a standard user launching the app after

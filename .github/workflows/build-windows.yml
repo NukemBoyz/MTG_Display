@@ -1,6 +1,11 @@
 name: Build Windows installer
 on:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Publish this version tag as a release (for example v2.2.0). Leave empty to only build.'
+        required: false
+        type: string
   push:
     tags: ['v*']
 jobs:
@@ -10,6 +15,8 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_tag || github.ref }}
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
@@ -21,3 +28,36 @@ jobs:
           name: MTG-Display-Windows
           path: dist/installer/*.exe
           if-no-files-found: error
+
+  # Only a manual run that names a tag publishes: a pushed tag still stops at the artifact.
+  publish:
+    if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: MTG-Display-Windows
+          path: setup
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "Not a version tag: $TAG"; exit 1; fi
+          version="${TAG#v}"
+          setup="setup/MTG_Display_Setup_$version.exe"
+          if [ ! -f "$setup" ]; then echo "$setup was not built: the tag and the version in Directory.Build.props disagree."; ls -la setup; exit 1; fi
+          cat > notes.md <<NOTES
+          Windows Setup for MTG Display $version.
+
+          Download \`MTG_Display_Setup_$version.exe\` below and run it; Windows asks for administrator approval. Needs 64-bit Windows 10 or 11, nothing else to install. Running it over an older version upgrades it and keeps saved matches.
+
+          Setup is not code-signed, so SmartScreen may warn: click "More info", then "Run anyway". What the app does and how to use it is in the [README](https://github.com/$GH_REPO/blob/$TAG/README.md).
+          NOTES
+          sha256sum "$setup"
+          gh release create "$TAG" "$setup" --verify-tag --title "MTG Display $version" --notes-file notes.md
