@@ -27,7 +27,9 @@ LicenseFile=..\LICENSE
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
-Name: "lan"; Description: "Allow phones on this local network to connect (Windows Firewall)"; Flags: checkedonce
+; Ticked unless the user unticked it last time. Never "checkedonce": that unticks it on every upgrade, and Setup then
+; removes the firewall rule, so phones stop connecting (seen in the Clean PC test upgrading 2.2.2).
+Name: "lan"; Description: "Allow phones on this local network to connect (Windows Firewall)"
 
 [Files]
 Source: "..\dist\app\MTG_Display.exe"; DestDir: "{app}"; Flags: ignoreversion

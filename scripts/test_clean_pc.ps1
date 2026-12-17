@@ -79,7 +79,13 @@ net user $user $password /add /y | Out-Null
 Set-Service seclogon -StartupType Manual; Start-Service seclogon
 $credential = New-Object System.Management.Automation.PSCredential($user, (ConvertTo-SecureString $password -AsPlainText -Force))
 try {
-    $started = Start-Process $app -Credential $credential -LoadUserProfile -WorkingDirectory 'C:\Program Files\TCG GameNight' -PassThru
+    # Start-Process -Credential hands the new user the administrator's environment, temp folder included, which that
+    # user cannot write to (the single-file app unpacks itself there). Give it its own, as signing in would.
+    $userHome = "C:\Users\$user"
+    $temp = "$userHome\AppData\Local\Temp"
+    $line = "/c (if not exist `"$temp`" mkdir `"$temp`") & set `"TEMP=$temp`" & set `"TMP=$temp`" & set `"USERPROFILE=$userHome`"" +
+        " & set `"LOCALAPPDATA=$userHome\AppData\Local`" & set `"APPDATA=$userHome\AppData\Roaming`" & `"$app`""
+    $started = Start-Process cmd.exe -ArgumentList $line -Credential $credential -LoadUserProfile -WorkingDirectory 'C:\Program Files\TCG GameNight' -WindowStyle Hidden -PassThru
     $answered = Wait-Server
     Check 'a standard user can start it and phones get an answer' { $answered }
     if (-not $answered) {
