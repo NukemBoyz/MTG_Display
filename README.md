@@ -399,6 +399,7 @@ It is unsigned. Click "More info" then "Run anyway", or build from source instea
 | `Icons/App.ico` | the app icon, drawn by `scripts/make_icon.ps1`; `scripts/make_msix_assets.ps1` draws the Store pictures from it |
 | `store/` | the Microsoft Store listing text and how to submit |
 | `PRIVACY.md` | the privacy policy the Store listing links to |
+| `release-notes/` | notes for a release, `<version>.md`; the release workflow puts them first on the release page |
 | `Directory.Build.props` | version and compiler settings for all projects |
 
 The JSON that phones and OBS read (`lifeMode`, `matches[title, hidden,

@@ -37,6 +37,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_tag }}
       - uses: actions/download-artifact@v4
         with:
           name: MTG-Display-Windows
@@ -52,7 +55,9 @@ jobs:
           version="${TAG#v}"
           setup="setup/TCG_GameNight_Setup_$version.exe"
           if [ ! -f "$setup" ]; then echo "$setup was not built: the tag and the version in Directory.Build.props disagree."; ls -la setup; exit 1; fi
-          cat > notes.md <<NOTES
+          # A release can add its own notes in release-notes/<version>.md; they go first.
+          if [ -f "release-notes/$version.md" ]; then cat "release-notes/$version.md" > notes.md; printf '\n' >> notes.md; else : > notes.md; fi
+          cat >> notes.md <<NOTES
           Windows Setup for TCG GameNight $version.
 
           Download \`TCG_GameNight_Setup_$version.exe\` below and run it; Windows asks for administrator approval. Needs 64-bit Windows 10 or 11, nothing else to install. Running it over an older version upgrades it and keeps saved matches.
