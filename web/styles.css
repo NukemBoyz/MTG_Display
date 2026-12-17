@@ -1,4 +1,4 @@
-/* MTG Display web pages: the phone counter, the web-page scoreboard and the rules page.
+/* TCG GameNight web pages: the phone counter, the web-page scoreboard and the rules page.
    Same colours as the Windows app; no web fonts, so everything works without internet. */
 :root {
   --window: #0f1115;
@@ -67,6 +67,10 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action
 
 .p-actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .p-foot { margin-top: auto; text-align: center; color: #7c8494; font-size: 12px; padding: 6px 0 2px; }
+.p-lock { background: var(--raised); border: 1px solid var(--accent); border-radius: 14px; padding: 12px 14px; display: grid; gap: 10px; }
+.p-lock[hidden] { display: none; }
+.p-lock p { margin: 0; line-height: 1.45; font-size: 15px; }
+.locked .p-card button:disabled:not(.p-life), .locked .p-actions .reset:disabled { opacity: 0.35; }
 .p-message { text-align: center; color: var(--dim); padding: 40px 12px; font-size: 17px; line-height: 1.5; }
 
 /* ---------------------------------------------------------------- web-page scoreboard (mirrors the app's scoreboard window) */

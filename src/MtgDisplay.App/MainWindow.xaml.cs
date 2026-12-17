@@ -211,6 +211,7 @@ public partial class MainWindow : Window
             TitleCaption.Text = pod ? "TABLE TITLE" : "MATCH TITLE";
             SetText(TitleBox, match.Title, everything);
 
+            DrawPhones(match);
             DuelPanel.Visibility = pod ? Visibility.Collapsed : Visibility.Visible;
             PodPanel.Visibility = pod ? Visibility.Visible : Visibility.Collapsed;
             SeatsPanel.Visibility = commander ? Visibility.Visible : Visibility.Collapsed;
@@ -247,6 +248,39 @@ public partial class MainWindow : Window
             }
         }
         finally { _loading = false; }
+    }
+
+    /// <summary>The phones holding seats at the picked table, as "PHONES  [Ava  Free]  [Ben  Free]".</summary>
+    private void DrawPhones(MatchState match)
+    {
+        var held = _model.Store.Locks.Held(_selected);
+        PhonesRow.Children.Clear();
+        PhonesRow.Visibility = held.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        if (held.Count == 0) return;
+        PhonesRow.Children.Add(new TextBlock
+        {
+            Text = "PHONES", Style = (Style)FindResource("Caption"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 4),
+            ToolTip = "Phones that opened a seat's code keep it: only they, and this PC, change this table's scores.",
+        });
+        int table = _selected;
+        foreach (int seat in held)
+        {
+            string who = seat == SeatLocks.WholeTable ? "Whole table" : match.Players[seat - 1].Name;
+            var free = new Button
+            {
+                Content = "Free", Style = (Style)FindResource("Quiet"), MinHeight = 28, Padding = new Thickness(8, 0, 8, 0), FontSize = 12, Tag = $"free{seat}",
+                ToolTip = $"Take the seat back from {(seat == SeatLocks.WholeTable ? "the whole-table phone" : who + "'s phone")}: that phone stops changing the scores, and the next phone that opens the seat's code keeps it.",
+            };
+            free.Click += (_, _) => _model.Store.Locks.Free(table, seat);
+            var chip = new StackPanel { Orientation = Orientation.Horizontal };
+            chip.Children.Add(new TextBlock { Text = who, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 2, 0), MaxWidth = 140, TextTrimming = TextTrimming.CharacterEllipsis });
+            chip.Children.Add(free);
+            PhonesRow.Children.Add(new Border
+            {
+                Child = chip, Background = (Brush)FindResource("ControlBg"), BorderBrush = (Brush)FindResource("ControlBorder"), BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(8), Margin = new Thickness(0, 0, 8, 4), Tag = $"phone{seat}",
+            });
+        }
     }
 
     private string? _podMode;
@@ -389,15 +423,15 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Pictures of every tab with the scoreboard view that goes with it (README, checking layouts).</summary>
-    public void SavePictures(string folder)
+    public void SavePictures(string folder, double scale = 1)
     {
         void Shot(string tab, string view, string name)
         {
             ShowTab(tab);
             _model.SetView(view);
             Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);       // let both windows lay themselves out
-            WindowTools.SavePng(this, Path.Combine(folder, $"operator{name}.png"));
-            if (_board != null) WindowTools.SavePng(_board, Path.Combine(folder, $"scoreboard{name}.png"));
+            WindowTools.SavePng(this, Path.Combine(folder, $"operator{name}.png"), scale);
+            if (_board != null) WindowTools.SavePng(_board, Path.Combine(folder, $"scoreboard{name}.png"), scale);
         }
         Shot("life", DisplaySnapshot.Life, "");
         if (_model.State.Tournament != null) Shot("tournament", DisplaySnapshot.Tournament, "-tournament");
@@ -413,7 +447,7 @@ public partial class MainWindow : Window
 
     protected override void OnClosing(CancelEventArgs e)
     {
-        if (!_closeNow && !WindowTools.Confirm(this, "Stop MTG Display?",
+        if (!_closeNow && !WindowTools.Confirm(this, "Stop TCG GameNight?",
                 "Phone counters and the OBS overlay lose their connection until you start it again. Your matches stay saved.", "Stop and exit"))
         {
             e.Cancel = true;

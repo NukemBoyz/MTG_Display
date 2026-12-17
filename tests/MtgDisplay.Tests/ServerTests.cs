@@ -158,4 +158,97 @@ public class ServerTests : IDisposable
     [Fact]
     public void The_best_address_is_the_highest_ranked() =>
         Assert.Equal(new[] { "192.168.1.20", "10.0.0.5", "100.100.1.1" }, LanAddress.Ranked(new[] { "100.100.1.1", "127.0.0.1", "10.0.0.5", "192.168.1.20" }));
+    // ---------------------------------------------------------------- phones keeping their seats
+
+    /// <summary>A request the way a phone on the Wi-Fi sends it (the server is told it is not this PC).</summary>
+    private async Task<(HttpStatusCode Status, JsonElement Body)> Phone(string path, string json = "{}", string? token = null)
+    {
+        _server.IsThisPc = _ => false;
+        using var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = Body(json) };
+        if (token != null) request.Headers.Add("X-Seat-Token", token);
+        using var response = await _http.SendAsync(request);
+        string text = await response.Content.ReadAsStringAsync();
+        return (response.StatusCode, JsonDocument.Parse(text.Length == 0 ? "{}" : text).RootElement.Clone());
+    }
+
+    private async Task<(string Status, string? Token)> Claim(int table, int seat, string? token = null)
+    {
+        var (status, body) = await Phone($"/api/match/{table}/claim", $$"""{"seat": {{seat}}}""", token);
+        Assert.Equal(HttpStatusCode.OK, status);
+        return (body.GetProperty("status").GetString()!, body.TryGetProperty("token", out var t) ? t.GetString() : null);
+    }
+
+    [Fact]
+    public async Task The_first_phone_to_open_a_seat_keeps_it_and_strangers_can_only_watch()
+    {
+        // Nobody holds table 1 yet: any phone may change it, as before.
+        Assert.Equal(HttpStatusCode.OK, (await Phone("/api/match/1/adjust", """{"player": 1, "delta": -1}""")).Status);
+
+        var (status, ava) = await Claim(1, 1);
+        Assert.Equal(("yours", 32), (status, ava!.Length));
+        Assert.Equal(("yours", ava), await Claim(1, 1, ava));                  // checking in keeps the same token
+        var (ben, benToken) = await Claim(1, 2);                               // the opponent takes the other seat
+        Assert.Equal("yours", ben);
+        Assert.Equal(("taken", null), await Claim(1, 1));                      // a third phone on Ava's code
+
+        // Both players change their table (opponents' totals too); a phone without a seat there cannot.
+        Assert.Equal(HttpStatusCode.OK, (await Phone("/api/match/1/adjust", """{"player": 2, "delta": -3}""", ava)).Status);
+        Assert.Equal(HttpStatusCode.OK, (await Phone("/api/match/1/names", """{"player": 2, "name": "Ben"}""", benToken)).Status);
+        foreach (string path in new[] { "/api/match/1/adjust", "/api/match/1/set-life", "/api/match/1/names", "/api/match/1/reset", "/api/match/1/commander-damage" })
+            Assert.Equal(HttpStatusCode.Forbidden, (await Phone(path, """{"player": 1, "delta": -5, "life": 1, "name": "x", "from": 2}""")).Status);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Phone("/api/match/1/adjust", """{"player": 1, "delta": -5}""", "0123456789abcdef0123456789abcdef")).Status);
+        // A seat at another table is no key to this one.
+        var (_, elsewhere) = await Claim(2, 1);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Phone("/api/match/1/adjust", """{"player": 1, "delta": -5}""", elsewhere)).Status);
+        var match = _store.Snapshot().Matches[0];
+        Assert.Equal((19, 17, "Ben"), (match.Players[0].Life, match.Players[1].Life, match.Players[1].Name));
+
+        // This PC is never locked out and never takes a seat.
+        _server.IsThisPc = _ => true;
+        Assert.Equal(16, (await Post("/api/match/1/adjust", """{"player": 1, "delta": -3}""")).GetProperty("matches")[0].GetProperty("players")[0].GetProperty("life").GetInt32());
+        Assert.Equal(new[] { 1, 2 }, _store.Locks.Held(0));
+    }
+
+    [Fact]
+    public async Task A_freed_seat_goes_to_the_next_phone_and_the_old_one_is_told()
+    {
+        var (_, first) = await Claim(3, 1);
+        Assert.Equal("taken", (await Claim(3, 1)).Status);
+        _store.Locks.Free(2, 1);                                                // the operator frees table 3, seat 1
+        Assert.Equal(("freed", null), await Claim(3, 1, first));
+        Assert.Equal(HttpStatusCode.OK, (await Phone("/api/match/3/adjust", """{"player": 1, "delta": -1}""", first)).Status);   // nobody holds the table now
+        var (now, second) = await Claim(3, 1);                                  // the phone that was waiting gets it
+        Assert.Equal("yours", now);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Phone("/api/match/3/adjust", """{"player": 1, "delta": -1}""", first)).Status);
+        Assert.Equal(("freed", null), await Claim(3, 1, first));               // the freed phone does not get it back by checking in
+        Assert.Equal("taken", (await Claim(3, 1)).Status);                      // ... nor by asking afresh while it is held
+        _store.ResetEverything();                                               // new people at the tables
+        Assert.Equal(("reseated", null), await Claim(3, 1, second));
+        Assert.Empty(_store.Locks.Held(2));
+    }
+
+    [Fact]
+    public async Task Only_this_pc_replaces_every_match_at_once()
+    {
+        Assert.Equal(HttpStatusCode.Forbidden, (await Phone("/api/state", """{"matches": []}""")).Status);
+        _server.IsThisPc = _ => true;
+        await Post("/api/state", """{"lifeMode": "yugioh", "matches": []}""");
+        Assert.Equal("yugioh", _store.Snapshot().LifeMode);
+    }
+
+    [Fact]
+    public async Task Devices_beyond_the_local_network_get_nothing()
+    {
+        _server.IsNearby = _ => false;
+        using var response = await _http.GetAsync("/api/state");
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("192.168.1.77", "192.168.1.5", "255.255.255.0", true)]
+    [InlineData("192.168.2.77", "192.168.1.5", "255.255.255.0", false)]
+    [InlineData("10.4.200.1", "10.4.0.9", "255.255.0.0", true)]
+    [InlineData("8.8.8.8", "192.168.1.5", "0.0.0.0", false)]
+    public void The_local_network_is_the_pcs_own_subnets(string remote, string own, string mask, bool nearby) =>
+        Assert.Equal(nearby, LanAddress.SameNetwork(IPAddress.Parse(remote).GetAddressBytes(), IPAddress.Parse(own).GetAddressBytes(), IPAddress.Parse(mask).GetAddressBytes()));
 }

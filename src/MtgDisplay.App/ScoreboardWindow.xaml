@@ -2,8 +2,8 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:MtgDisplay.App"
-        Title="MTG Display – Scoreboard" Width="1280" Height="720" MinWidth="640" MinHeight="360"
-        Background="#0E0B08" Icon="pack://application:,,,/MTG_Display;component/Assets/MTG_Cards.ico">
+        Title="TCG GameNight – Scoreboard" Width="1280" Height="720" MinWidth="640" MinHeight="360"
+        Background="#0E0B08" Icon="pack://application:,,,/MTG_Display;component/Assets/App.ico">
     <Window.Resources>
         <FontFamily x:Key="BoardFont">Bahnschrift Condensed, Bahnschrift, Segoe UI</FontFamily>
         <FontFamily x:Key="BoardSymbols">Bahnschrift Condensed, Segoe UI Symbol, Segoe UI</FontFamily>
@@ -319,7 +319,7 @@
                     </ItemsControl>
                     <TextBlock x:Name="EmptyText" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"
                                FontFamily="Segoe UI" FontSize="40" Foreground="{StaticResource BoardMuted}" LineHeight="60">
-                        <Run Text="No matches on the scoreboard."/><LineBreak/><Run FontSize="28" Text="Show a match from the MTG Display window."/>
+                        <Run Text="No matches on the scoreboard."/><LineBreak/><Run FontSize="28" Text="Show a match from the TCG GameNight window."/>
                     </TextBlock>
                 </Grid>
 

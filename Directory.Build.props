@@ -1,7 +1,7 @@
 <Project>
   <PropertyGroup>
     <!-- One version for the app, Setup and the GitHub build (scripts/build_windows.ps1 reads it from here). -->
-    <Version>2.2.2</Version>
+    <Version>2.3.0</Version>
     <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>

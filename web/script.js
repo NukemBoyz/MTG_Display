@@ -1,4 +1,4 @@
-// The web-page scoreboard. It follows the MTG Display app: whatever the app's scoreboard window is showing (life
+// The web-page scoreboard. It follows the TCG GameNight app: whatever the app's scoreboard window is showing (life
 // counters and their page, the tournament, or a rules sheet) is drawn here too, for a second screen run by another
 // computer. It only shows; matches are changed in the app and on the phones.
 const POLL_MS = 1000;
@@ -45,7 +45,7 @@ async function poll() {
     hint.textContent = "F11 for full screen";
     render(await response.json());
   } catch {
-    if (++failures >= 3) hint.textContent = "Reconnecting to MTG Display…";
+    if (++failures >= 3) hint.textContent = "Reconnecting to TCG GameNight…";
   }
 }
 
@@ -76,7 +76,7 @@ function render(board) {
   document.body.classList.toggle("no-codes", Boolean(display.hideCodes));
 
   document.body.style.backgroundImage = `url(/Pictures/${state.lifeMode === "yugioh" ? "YuGiOh" : "MTG"}.png)`;
-  document.getElementById("version").textContent = board.version ? `MTG Display ${board.version}` : "";
+  document.getElementById("version").textContent = board.version ? `TCG GameNight ${board.version}` : "";
   const names = new Map((t ? t.players : []).map((p) => [p.id, p.name]));
   const nameOf = (id) => (id ? names.get(id) || "?" : "");
   const stageName = !t ? "" : t.phase === "done" ? "CHAMPION: " + nameOf(t.champion).toUpperCase() : (t.stage || "").toUpperCase();

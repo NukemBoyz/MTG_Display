@@ -100,10 +100,9 @@ public sealed class AppModel
         RulesSheet = Rules.SheetFor(State.LifeMode);
         Publish();
         _cycle.Tick += (_, _) => CycleStep();
-        store.Changed += () =>
-        {
-            if (Interlocked.Exchange(ref _refreshQueued, 1) == 0) _ui.BeginInvoke(Refresh);
-        };
+        void Queue() { if (Interlocked.Exchange(ref _refreshQueued, 1) == 0) _ui.BeginInvoke(Refresh); }
+        store.Changed += Queue;
+        store.Locks.Changed += Queue;      // a phone took a seat or one was freed
     }
 
     private void Refresh()

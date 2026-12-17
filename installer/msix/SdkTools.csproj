@@ -1,0 +1,11 @@
+<!-- Not built: restoring it fetches makeappx, makepri and signtool (Microsoft.Windows.SDK.BuildTools) for build_msix.ps1,
+     so the MSIX can be made on a PC without the Windows SDK installed. Nothing from it ships in the app. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageDownload Include="Microsoft.Windows.SDK.BuildTools" Version="[10.0.28000.3231]" />
+  </ItemGroup>
+</Project>

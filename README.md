@@ -1,4 +1,7 @@
-# MTG Display
+# TCG GameNight
+
+*Called MTG Display until 2.3. The repository, the program file (`MTG_Display.exe`) and the save folder
+keep that name, so upgrades, phone addresses and OBS overlays carry on as before.*
 
 A LAN scoreboard for tabletop card games. Run it on the PC attached to your TV,
 and every player scans a QR code to get a life counter on their own phone.
@@ -27,10 +30,10 @@ local network.
 
 ## Install and run
 
-1. Download `MTG_Display_Setup_2.2.2.exe` from [Releases](https://github.com/NukemBoyz/MTG_Display/releases/latest).
+1. Download `TCG_GameNight_Setup_2.3.0.exe` from [Releases](https://github.com/NukemBoyz/MTG_Display/releases/latest).
 2. Run Setup and approve the Windows administrator prompt.
 3. Leave **Allow phones on this local network to connect** selected. A desktop shortcut is optional.
-4. Open **MTG Display** from Start. The operator window and the scoreboard open.
+4. Open **TCG GameNight** from Start. The operator window and the scoreboard open.
 
 Nothing else needs installing: the .NET runtime the app uses is inside
 `MTG_Display.exe`.
@@ -45,13 +48,15 @@ Keep the operator window open while playing; closing it (after a confirmation)
 stops the phone counters. Closing the scoreboard window does not stop anything.
 
 Rerun Setup to upgrade or repair network access. Uninstall through **Settings >
-Apps > Installed apps > MTG Display**. Uninstall removes the installed app,
+Apps > Installed apps > TCG GameNight**. Uninstall removes the installed app,
 shortcuts, and installer-created firewall rule. Saved matches in Local AppData
 are retained.
 
-**Upgrading from 1.x** (the Python version) or 2.0: run the new Setup over it. Your
-matches carry over (same save file), phones use the same addresses, and an OBS
-overlay reading `/api/state` keeps working.
+**Upgrading from MTG Display** (1.x, the Python version, or 2.x): run the new
+Setup over it. It stays in the same folder, replaces the old Start menu and
+desktop shortcuts and the old firewall rule, and your matches carry over (same
+save file). Phones use the same addresses, and an OBS overlay reading
+`/api/state` keeps working.
 
 ---
 
@@ -235,6 +240,17 @@ shielded. Phones must be on the same Wi-Fi as the PC.
 
 The pages look like the app and show its version at the bottom.
 
+**Each phone keeps its seat.** The first phone to open a seat's code takes
+that seat. From then on only the phones holding that table's seats (and the
+PC) can change it: anyone else who opens the code can watch the scores but not
+change them. The operator window lists the phones at the picked table under
+**PHONES**; **Free** takes a seat back, for when someone switched phones or a
+stranger scanned the code first. The freed phone is told, and the next phone
+that opens the seat's code keeps it. Seats are freed for everyone when the
+people at the tables change: a new tournament round, the end of a tournament,
+or **Reset everything**. A table no phone has opened stays open to all, as
+before.
+
 ### A second screen in a browser
 
 `http://<pc-address>:8080/` is the scoreboard as a web page, for a second
@@ -314,10 +330,36 @@ publish one, run the workflow by hand (**Actions > Build Windows installer > Run
 workflow**) with the tag, for example `v2.2.0`, in **release_tag**: it builds
 that tag and attaches Setup to a new release.
 
-Before release, test install, upgrade over the previous version, phone access,
-and uninstall in a Windows VM, including a standard user launching the app after
-administrator setup. Check both Private and Public network profiles and
-policy-blocked firewall setup.
+### Building the Microsoft Store package
+
+```powershell
+./scripts/build_msix.ps1 -IdentityName <Name> -Publisher "CN=<...>" -PublisherDisplayName <...>
+```
+
+The three values are on Partner Center's **Product identity** page once the
+app's name is reserved. It publishes the app on its own (it leaves `dist/app`
+alone), packs it with the manifest and pictures in `installer/msix/`, and writes
+`dist/msix/TCG_GameNight_<version>.msix`, unsigned: the Store signs it. Microsoft's
+packing tools come from NuGet the first time, so the Windows SDK is not needed.
+The package declares its own firewall rule. Windows cannot limit a packaged rule
+to the local subnet, so the app itself turns away anything not on the PC's own
+networks. Installed from the Store, the app keeps its matches in its own
+storage, but finds a save file the Setup version left behind and carries on with
+it. Uninstall the Setup version first: both use port 8080.
+
+See `store/SUBMIT.md` for the submission itself.
+
+### Before a release
+
+The **Clean PC test** workflow runs `scripts/test_clean_pc.ps1` on a fresh
+Windows virtual machine: it installs Setup, starts the app as a standard user,
+checks the firewall rule and the web server and uninstalls; upgrades the last
+release called MTG Display (2.2.2) and checks its shortcuts and firewall rule
+were replaced; then installs the Store package (signed with a throwaway
+certificate), checks it picks up the Setup version's matches, and removes it. It
+runs on every push to a branch other than `main`, and by hand. Still test by
+hand: real phones on the Wi-Fi and a network where the firewall is managed by
+policy.
 
 ---
 
@@ -329,7 +371,7 @@ rerun Setup with local-network access selected. Guest Wi-Fi client isolation or
 organization firewall policy may require the network administrator.
 
 **"Port 8080 is already in use"**
-MTG Display is probably already running; look for it on the taskbar. To run on
+TCG GameNight is probably already running; look for it on the taskbar. To run on
 another port use `--port 8090`. Hyper-V and WSL sometimes reserve port ranges —
 check with `netsh interface ipv4 show excludedportrange protocol=tcp`.
 
@@ -351,11 +393,13 @@ It is unsigned. Click "More info" then "Run anyway", or build from source instea
 | `tests/MtgDisplay.App.Tests` | tests that press the operator window's buttons and check the matches and the scoreboard |
 | `web/` | pages served to phones and browsers: `match.*` is the phone counter (`/match/<n>/player/<1–6>`), `index.html` + `script.js` the web-page scoreboard, `rules.*` the rules sheets (`rules.json` is their text), `Pictures/` the two backdrops. Carried inside the exe |
 | `installer/MTG_Display.iss` | setup, shortcuts, firewall rule and uninstall |
+| `installer/msix/` | the Microsoft Store package: `AppxManifest.xml` (with its firewall rule), the tile pictures in `Assets/`, `priconfig.xml`, and `SdkTools.csproj`, which fetches Microsoft's packing tools |
 | `scripts/build_windows.ps1` | tests, application and installer build |
-| `Icons/` | app icons; `MTG_Cards.ico` is the one the build uses |
+| `scripts/build_msix.ps1` | the Store package (see below) |
+| `Icons/App.ico` | the app icon, drawn by `scripts/make_icon.ps1`; `scripts/make_msix_assets.ps1` draws the Store pictures from it |
+| `store/` | the Microsoft Store listing text and how to submit |
+| `PRIVACY.md` | the privacy policy the Store listing links to |
 | `Directory.Build.props` | version and compiler settings for all projects |
-| `ALLOW_FIREWALL.bat` | legacy helper for old portable releases only |
-| `scripts/gen_icon.py` | one-off, regenerates the icons (needs Python) |
 
 The JSON that phones and OBS read (`lifeMode`, `matches[title, hidden,
 players[name, life]]`) and the `/api/...` routes are unchanged from 1.x; keep
@@ -370,9 +414,20 @@ scoreboard is showing (`hideCodes` among it) and the standings (what the
 web-page scoreboard reads);
 `POST /api/match/<n>/commander-damage` takes `{player, from, delta}`.
 
+Seats (since 2.3): a phone posts `/api/match/<n>/claim` with `{seat}` (1–6, or
+0 for the whole-table page) and gets `{status, token}`: `yours` with a token,
+or `taken`, `freed` or `reseated`. It sends the token as an `X-Seat-Token`
+header. Once a phone holds a seat at a table, the routes that change that table
+answer 403 to requests without one of its tokens, except from the PC itself
+(OBS and scripts on the PC are not affected). `POST /api/state`, which replaces
+every match, is for the PC itself only. Devices outside the PC's own local
+networks get 403 for everything.
+
 ---
 
 ## License
+
+Privacy: see [PRIVACY.md](PRIVACY.md). Nothing leaves your network.
 
 Code is MIT licensed — see [LICENSE](LICENSE). Third-party software carried in
 the app is listed in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).

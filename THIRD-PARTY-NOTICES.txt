@@ -1,4 +1,4 @@
-MTG Display includes the following third-party software.
+TCG GameNight (formerly MTG Display) includes the following third-party software.
 
 QRCoder (https://github.com/codebude/QRCoder) - draws the QR codes
 MIT License

@@ -43,7 +43,7 @@ public partial class ScoreboardWindow : Window
         _accent = (Brush)FindResource("BoardAccent"); _line = (Brush)FindResource("BoardLine"); _card = (Brush)FindResource("BoardCard");
         _border = (Brush)FindResource("BoardBorder"); _boardFont = (FontFamily)FindResource("BoardFont");
         Cards.ItemsSource = _cards;
-        VersionText.Text = "MTG Display " + AppInfo.Version;
+        VersionText.Text = "TCG GameNight " + AppInfo.Version;
         model.Updated += Render;
         Closed += (_, _) => model.Updated -= Render;
         MouseDoubleClick += (_, _) => ToggleFullScreen();

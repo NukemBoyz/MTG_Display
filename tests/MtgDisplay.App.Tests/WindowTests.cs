@@ -270,7 +270,7 @@ public class WindowTests : IClassFixture<WindowThread>
         string Board(string name) => _ui.Get(() => ((TextBlock)board.FindName(name)).Text);
         Assert.Equal(("MAGIC", "20 LIFE", "PAGE 1 OF 4", 4), (Board("HeadText"), Board("NoteText"), Board("PageText"), _ui.Get(() => ((Panel)board.FindName("PagePips")).Children.Count)));
         Assert.StartsWith("Scan your code", Board("FootText"));
-        Assert.Equal("MTG Display " + AppInfo.Version, Board("VersionText"));
+        Assert.Equal("TCG GameNight " + AppInfo.Version, Board("VersionText"));
 
         _ui.Do(() => _model.NextPage());
         cards = _ui.Get(() => ((ItemsControl)board.FindName("Cards")).Items.Cast<MatchCard>().ToList());
@@ -667,5 +667,24 @@ public class WindowTests : IClassFixture<WindowThread>
         Assert.Contains(tournament, b => b.Button == "Game won [game0:1]");
         Assert.Contains(tournament, b => b.Button == "Reset [reset0]");
         Assert.Empty(tournament.Where(b => !b.Painted).Select(b => b.Button));
+    }
+    [Fact]
+    public void Phones_holding_seats_show_on_their_match_and_the_operator_can_free_them()
+    {
+        Assert.Equal(Visibility.Collapsed, Shown(_window, "PhonesRow"));
+        _store.SetName(0, 1, "Ava");
+        var (_, token) = _store.Locks.Claim(0, 1, null);
+        _store.Locks.Claim(0, SeatLocks.WholeTable, null);
+        _ui.Do(() => { });
+        Assert.Equal(Visibility.Visible, Shown(_window, "PhonesRow"));
+        Assert.Equal(new[] { "PHONES", "Whole table", "Ava" }, Inside<TextBlock>("PhonesRow").Select(b => _ui.Get(() => b.Text)).Where(s => s != "Free").ToArray());
+
+        Click(Inside<Button>("PhonesRow", b => (string?)b.Tag == "free1")[0]);
+        Assert.Equal((SeatLocks.Freed, (string?)null), _store.Locks.Claim(0, 1, token));
+        Assert.Equal(new[] { SeatLocks.WholeTable }, _store.Locks.Held(0));
+        Assert.Equal(new[] { "phone0" }, Inside<Border>("PhonesRow").Select(b => _ui.Get(() => (string?)b.Tag)).ToArray());
+
+        _ui.Do(() => Find<ListBox>("MatchList").SelectedIndex = 1);           // a table no phone holds
+        Assert.Equal(Visibility.Collapsed, Shown(_window, "PhonesRow"));
     }
 }

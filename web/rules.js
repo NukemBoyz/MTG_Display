@@ -6,7 +6,7 @@
   try {
     data = await (await fetch("/rules.json", { cache: "no-store" })).json();
   } catch {
-    sheetEl.textContent = "The rules could not be loaded. Check that this phone is on the same Wi-Fi as the MTG Display PC.";
+    sheetEl.textContent = "The rules could not be loaded. Check that this phone is on the same Wi-Fi as the TCG GameNight PC.";
     return;
   }
   document.getElementById("note").textContent = data.note || "";

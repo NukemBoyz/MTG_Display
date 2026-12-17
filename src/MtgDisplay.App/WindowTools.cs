@@ -26,10 +26,11 @@ public static class WindowTools
     }
 
     /// <summary>Saves what a window shows as a PNG.</summary>
-    public static void SavePng(Window window, string path)
+    /// <param name="scale">1 saves one pixel per unit; 2 saves a picture twice as wide and tall, drawn sharp, not stretched.</param>
+    public static void SavePng(Window window, string path, double scale = 1)
     {
         if (window.Content is not FrameworkElement root || root.ActualWidth < 1 || root.ActualHeight < 1) return;
-        var bitmap = new RenderTargetBitmap((int)Math.Ceiling(root.ActualWidth), (int)Math.Ceiling(root.ActualHeight), 96, 96, PixelFormats.Pbgra32);
+        var bitmap = new RenderTargetBitmap((int)Math.Ceiling(root.ActualWidth * scale), (int)Math.Ceiling(root.ActualHeight * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
         var visual = new DrawingVisual();
         using (var context = visual.RenderOpen())
         {

@@ -32,6 +32,9 @@ public sealed class StateStore
 
     public string? FilePath => _file;
 
+    /// <summary>Which phones hold which seats. Freed here whenever the people at the tables change.</summary>
+    public SeatLocks Locks { get; } = new();
+
     private GameState Load()
     {
         try
@@ -191,18 +194,23 @@ public sealed class StateStore
     }
 
     /// <summary>Titles, names, life and hidden matches back to how a new install starts; the game being played stays.</summary>
-    public GameState ResetEverything() => Change(s =>
+    public GameState ResetEverything()
     {
-        int life = GameState.StartingLife(s.LifeMode);
-        for (int i = 0; i < GameState.MatchCount; i++)
+        var after = Change(s =>
         {
-            var m = s.Matches[i];
-            m.Title = GameState.DefaultTitle(i); m.Hidden = false; m.Seats = GameState.CommanderSeats;
-            for (int p = 0; p < GameState.MaxSeats; p++) m.Players[p].Name = GameState.DefaultName(p);
-            ResetTable(m, life);
-        }
-        s.Tournament = null;
-    });
+            int life = GameState.StartingLife(s.LifeMode);
+            for (int i = 0; i < GameState.MatchCount; i++)
+            {
+                var m = s.Matches[i];
+                m.Title = GameState.DefaultTitle(i); m.Hidden = false; m.Seats = GameState.CommanderSeats;
+                for (int p = 0; p < GameState.MaxSeats; p++) m.Players[p].Name = GameState.DefaultName(p);
+                ResetTable(m, life);
+            }
+            s.Tournament = null;
+        });
+        Locks.FreeAll();
+        return after;
+    }
 
     /// <summary>Take over titles, hidden flags and the first two players of every match (what earlier browser pages post).</summary>
     public GameState Replace(JsonElement payload)
@@ -254,6 +262,7 @@ public sealed class StateStore
     private string? Start(Func<GameState, (Tournament? Made, string? Problem)> create)
     {
         string? problem = null;
+        bool seated = false;
         Change(s =>
         {
             if (!GameState.HasTournaments(s.LifeMode)) { problem = WrongGame; return; }
@@ -261,7 +270,9 @@ public sealed class StateStore
             if (t == null) return;
             s.Tournament = t;
             SeatRound(s);
+            seated = true;
         });
+        if (seated) Locks.FreeAll();
         return problem;
     }
 
@@ -278,27 +289,38 @@ public sealed class StateStore
     public GameState DropPlayer(int id, bool dropped) => Change(s => s.Tournament?.Drop(id, dropped));
 
     /// <summary>The next round, the top cut or the end, once every result of this round is in.</summary>
-    public GameState AdvanceTournament() => Change(s =>
+    public GameState AdvanceTournament()
     {
-        if (s.Tournament != null && s.Tournament.Advance(_random)) SeatRound(s);
-    });
+        bool seated = false;
+        var after = Change(s =>
+        {
+            if (s.Tournament != null && s.Tournament.Advance(_random)) { SeatRound(s); seated = true; }
+        });
+        if (seated) Locks.FreeAll();
+        return after;
+    }
 
     /// <summary>
     /// Forgets the tournament and puts everyone back at the table they started at, with fresh life totals. A
     /// tournament from an older save does not know where people sat: its tables stay as they are.
     /// </summary>
-    public GameState EndTournament() => Change(s =>
+    public GameState EndTournament()
     {
-        var before = s.Tournament?.Before;
-        s.Tournament = null;
-        if (before == null || before.Count != GameState.MatchCount) return;
-        int life = GameState.StartingLife(s.LifeMode);
-        for (int i = 0; i < GameState.MatchCount; i++)
+        var after = Change(s =>
         {
-            before[i].PutBack(s.Matches[i]);
-            ResetTable(s.Matches[i], life);
-        }
-    });
+            var before = s.Tournament?.Before;
+            s.Tournament = null;
+            if (before == null || before.Count != GameState.MatchCount) return;
+            int life = GameState.StartingLife(s.LifeMode);
+            for (int i = 0; i < GameState.MatchCount; i++)
+            {
+                before[i].PutBack(s.Matches[i]);
+                ResetTable(s.Matches[i], life);
+            }
+        });
+        Locks.FreeAll();
+        return after;
+    }
 
     private static void SeatRound(GameState s)
     {

@@ -1,6 +1,7 @@
 // The life counter a player opens on their phone: /match/<table>/player/<seat>, or /match/<table> for the whole table.
-// Everything is kept by the MTG Display app; this page shows it and sends the button presses.
+// Everything is kept by the TCG GameNight app; this page shows it and sends the button presses.
 const POLL_MS = 1000;
+const CLAIM_MS = 3000;
 const GAMES = {
   mtg: { name: "Magic", life: 20, steps: [5, 1] },
   commander: { name: "Commander", life: 40, steps: [5, 1] },
@@ -16,12 +17,18 @@ let drawn = "";          // which layout is on screen, so the page is only rebui
 let busy = false;
 let nameTimer = null;
 let version = "";
+// This phone's hold on the seat (see SeatLocks in the app): "yours" until a check-in says otherwise.
+let lockStatus = "yours";
+let memoryToken = "";
+const TOKEN_KEY = where ? `mtg-seat:${where.match}:${where.seat || 0}` : "";
 
 if (!where) {
   message("This address is not a table. Scan the QR code on the scoreboard again.");
 } else {
   refresh();
   setInterval(refresh, POLL_MS);
+  claim(false);
+  setInterval(() => claim(false), CLAIM_MS);
   fetch("/api/board", { cache: "no-store" }).then((r) => r.json()).then((b) => { version = b.version || ""; drawn = ""; refresh(); }).catch(() => {});
 }
 
@@ -68,16 +75,86 @@ async function refresh() {
   }
 }
 
+// The token is kept per table and seat, so a phone can hold seats at more than one table.
+function storedToken() {
+  try { return localStorage.getItem(TOKEN_KEY) || memoryToken; } catch { return memoryToken; }
+}
+
+function storeToken(token) {
+  memoryToken = token;
+  try {
+    if (token) localStorage.setItem(TOKEN_KEY, token);
+    else localStorage.removeItem(TOKEN_KEY);
+  } catch {
+    // Private browsing without storage: the token lives as long as the page.
+  }
+}
+
+function headers() {
+  const result = { "Content-Type": "application/json" };
+  const token = storedToken();
+  if (token) result["X-Seat-Token"] = token;
+  return result;
+}
+
+// Takes the seat, or checks this phone still has it. `fresh` drops a token the scorekeeper freed and asks again.
+async function claim(fresh) {
+  if (fresh) storeToken("");
+  try {
+    const response = await fetch(`/api/match/${where.match}/claim`, {
+      method: "POST",
+      headers: headers(),
+      body: JSON.stringify({ seat: where.seat || 0 }),
+    });
+    if (!response.ok) return;
+    const answer = await response.json();
+    if (answer.status === "yours" && answer.token) storeToken(answer.token);
+    if (answer.status !== lockStatus) {
+      lockStatus = answer.status;
+      paintLock();
+    }
+  } catch {
+    // The next check-in is a few seconds away.
+  }
+}
+
 async function send(action, body) {
+  if (lockStatus !== "yours") return;
   try {
     const response = await fetch(`/api/match/${where.match}/${action}`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: headers(),
       body: JSON.stringify(body || {}),
     });
     if (response.ok) show(await response.json());
+    else if (response.status === 403) claim(false);
   } catch {
     refresh();
+  }
+}
+
+/** Shows whether this phone can change the table and, when it cannot, why and what to do. */
+function paintLock() {
+  const box = app.querySelector(".p-lock");
+  if (!box) return;
+  const held = lockStatus === "yours";
+  app.classList.toggle("locked", !held);
+  app.querySelectorAll(".p-card button, .p-actions .reset").forEach((b) => { b.disabled = !held; });
+  app.querySelectorAll(".p-card input").forEach((i) => { i.readOnly = !held; });
+  box.hidden = held;
+  if (held) return;
+  const seat = where.seat ? `seat ${where.seat}` : "this table";
+  const text = lockStatus === "taken"
+    ? `Another phone is keeping ${seat}. You can still watch the scores here. If that phone was yours, ask the scorekeeper to free the seat.`
+    : lockStatus === "reseated"
+      ? "The tables have changed. Scan the code for your new seat on the scoreboard."
+      : `The scorekeeper freed ${seat}, so this phone can no longer change the scores.`;
+  box.replaceChildren(el("p", "", text));
+  if (lockStatus !== "taken") {
+    const again = el("button", "btn quiet", where.seat ? `Use this phone for seat ${where.seat}` : "Use this phone for this table");
+    again.type = "button";
+    again.addEventListener("click", () => claim(true));
+    box.append(again);
   }
 }
 
@@ -177,6 +254,9 @@ function build(mode, game, seats) {
   const head = el("header", "p-head");
   head.append(el("div", "p-title", `Table ${where.match}`), el("div", "p-game", game.name));
   parts.push(head);
+  const lock = el("div", "p-lock");
+  lock.hidden = true;
+  parts.push(lock);
 
   for (const seat of mine) {
     const card = el("section", "p-card" + (teams ? ` team${teamOf(mode, seat)}` : ""));
@@ -274,7 +354,7 @@ function build(mode, game, seats) {
   }
 
   const actions = el("div", "p-actions");
-  const reset = el("button", "btn quiet", "Reset table");
+  const reset = el("button", "btn quiet reset", "Reset table");
   reset.type = "button";
   reset.addEventListener("click", () => {
     if (confirm(`Set every player at this table back to ${game.life}?`)) send("reset");
@@ -290,6 +370,7 @@ function build(mode, game, seats) {
   rules.style.cssText = "display:flex;align-items:center;justify-content:center;text-decoration:none";
   actions.append(reset, full, rules);
   parts.push(actions);
-  parts.push(el("footer", "p-foot", version ? `MTG Display ${version}` : "MTG Display"));
+  parts.push(el("footer", "p-foot", version ? `TCG GameNight ${version}` : "TCG GameNight"));
   app.replaceChildren(...parts);
+  paintLock();
 }

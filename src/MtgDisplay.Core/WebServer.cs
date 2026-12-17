@@ -18,7 +18,7 @@ public sealed class WebServer : IDisposable
     private const int MaxBodyBytes = 1024 * 1024;
     private static readonly Regex MatchPage = new(@"^/match/(\d+)(/player/[1-6])?$", RegexOptions.CultureInvariant);
     private static readonly Regex QrPage = new(@"^/qr/match/(\d+)/player/([1-6])\.svg$", RegexOptions.CultureInvariant);
-    private static readonly Regex MatchApi = new(@"^/api/match/(\d+)/(adjust|set-life|names|reset|commander-damage)$", RegexOptions.CultureInvariant);
+    private static readonly Regex MatchApi = new(@"^/api/match/(\d+)/(adjust|set-life|names|reset|commander-damage|claim)$", RegexOptions.CultureInvariant);
 
     private readonly StateStore _store;
     private readonly DisplayState _display;
@@ -28,6 +28,12 @@ public sealed class WebServer : IDisposable
     private TcpListener? _listener;
 
     public int Port { get; private set; }
+
+    /// <summary>Requests from this PC change anything and never take a seat. Tests swap these to play a phone.</summary>
+    internal Func<IPAddress, bool> IsThisPc { get; set; } = LanAddress.IsThisPc;
+
+    /// <summary>Devices further away than the local network get nothing at all.</summary>
+    internal Func<IPAddress, bool> IsNearby { get; set; } = LanAddress.IsNearby;
 
     /// <param name="port">0 lets Windows pick a free one (tests).</param>
     /// <param name="lanIp">The address to hand out in QR codes.</param>
@@ -78,8 +84,14 @@ public sealed class WebServer : IDisposable
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop);
                 timeout.CancelAfter(TimeSpan.FromSeconds(10));
                 var stream = client.GetStream();
+                var from = (client.Client.RemoteEndPoint as IPEndPoint)?.Address;
+                if (from != null && !IsNearby(from))
+                {
+                    await stream.WriteAsync(Json(403, "{\"error\": \"only devices on this network\"}").ToBytes(false), timeout.Token).ConfigureAwait(false);
+                    return;
+                }
                 var request = await ReadRequest(stream, timeout.Token).ConfigureAwait(false);
-                var response = request == null ? Json(400, "{\"error\": \"bad request\"}") : Route(request);
+                var response = request == null ? Json(400, "{\"error\": \"bad request\"}") : Route(request with { From = from });
                 await stream.WriteAsync(response.ToBytes(request?.Method == "HEAD"), timeout.Token).ConfigureAwait(false);
             }
         }
@@ -88,7 +100,9 @@ public sealed class WebServer : IDisposable
 
     // ---- request ----
 
-    internal sealed record Request(string Method, string Path, byte[] Body);
+    /// <param name="From">Who sent it; null when a test calls <see cref="Route"/> directly, which counts as this PC.</param>
+    /// <param name="Token">The X-Seat-Token header: the seat a phone holds (see <see cref="SeatLocks"/>).</param>
+    internal sealed record Request(string Method, string Path, byte[] Body, IPAddress? From = null, string? Token = null);
 
     private static async Task<Request?> ReadRequest(NetworkStream stream, CancellationToken stop)
     {
@@ -108,9 +122,12 @@ public sealed class WebServer : IDisposable
         string[] first = lines[0].Split(' ');
         if (first.Length < 2) return null;
         int length = 0;
+        string? token = null;
         foreach (string line in lines.Skip(1))
         {
             int colon = line.IndexOf(':');
+            if (colon > 0 && line.AsSpan(0, colon).Trim().Equals("X-Seat-Token", StringComparison.OrdinalIgnoreCase))
+                token = line.Substring(colon + 1).Trim();
             if (colon > 0 && line.AsSpan(0, colon).Trim().Equals("Content-Length", StringComparison.OrdinalIgnoreCase)
                 && !int.TryParse(line.AsSpan(colon + 1).Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out length)) return null;
         }
@@ -127,7 +144,7 @@ public sealed class WebServer : IDisposable
         string target = first[1];
         int query = target.IndexOf('?');
         if (query >= 0) target = target.Substring(0, query);
-        return new Request(first[0].ToUpperInvariant(), Uri.UnescapeDataString(target), body);
+        return new Request(first[0].ToUpperInvariant(), Uri.UnescapeDataString(target), body, Token: token);
     }
 
     private static int IndexOfHeaderEnd(byte[] data, int length)
@@ -169,7 +186,7 @@ public sealed class WebServer : IDisposable
     internal Response Route(Request request)
     {
         if (request.Method is "GET" or "HEAD") return Get(request.Path);
-        if (request.Method == "POST") return Post(request.Path, request.Body);
+        if (request.Method == "POST") return Post(request);
         return Json(405, "{\"error\": \"method not allowed\"}");
     }
 
@@ -281,10 +298,15 @@ public sealed class WebServer : IDisposable
     private static int MatchIndex(string number) =>
         int.TryParse(number, NumberStyles.None, CultureInfo.InvariantCulture, out int n) && n >= 1 && n <= GameState.MatchCount ? n - 1 : -1;
 
-    private Response Post(string path, byte[] body)
+    private Response Post(Request request)
     {
+        string path = request.Path;
+        byte[] body = request.Body;
         var api = MatchApi.Match(path);
         if (path != "/api/state" && !(api.Success && MatchIndex(api.Groups[1].Value) >= 0)) return NotFound();
+        bool thisPc = request.From == null || IsThisPc(request.From);
+        // Replacing every match at once is for this PC only; earlier versions' browser pages ran here.
+        if (path == "/api/state" && !thisPc) return Json(403, "{\"error\": \"only this PC can replace everything\"}");
 
         JsonDocument doc;
         try { doc = JsonDocument.Parse(body.Length == 0 ? "{}"u8.ToArray() : body); }
@@ -296,6 +318,10 @@ public sealed class WebServer : IDisposable
 
             int match = MatchIndex(api.Groups[1].Value);
             string action = api.Groups[2].Value;
+            if (action == "claim") return Claim(match, payload, request.Token, thisPc);
+            // Once a phone has taken a seat at this table, only the phones holding its seats (and this PC) change it.
+            if (!thisPc && !_store.Locks.MayChange(match, request.Token))
+                return Json(403, "{\"error\": \"another phone keeps this table\"}");
             if (action == "reset") return Json(_store.ResetLife(match));
             if (payload.ValueKind != JsonValueKind.Object) return Json(400, "{\"error\": \"bad payload\"}");
 
@@ -322,6 +348,27 @@ public sealed class WebServer : IDisposable
                         payload.TryGetProperty("player2", out var p2) && p2.ValueKind == JsonValueKind.String ? p2.GetString() : null));
             }
         }
+    }
+
+    /// <summary>
+    /// A phone opening a seat ({seat}: 1 to 6, or 0 for the whole-table page) or checking it still has it. Answers
+    /// {status, token}: "yours" with the token to send as X-Seat-Token, or "taken", "freed" or "reseated".
+    /// This PC never takes a seat: it may change everything anyway.
+    /// </summary>
+    private Response Claim(int match, JsonElement payload, string? token, bool thisPc)
+    {
+        if (payload.ValueKind != JsonValueKind.Object || !WholeNumber(payload, "seat", SeatLocks.WholeTable, out int seat))
+            return Json(400, "{\"error\": \"bad payload\"}");
+        var (status, held) = thisPc ? (SeatLocks.Yours, "") : _store.Locks.Claim(match, seat, token);
+        using var buffer = new MemoryStream();
+        using (var w = new Utf8JsonWriter(buffer))
+        {
+            w.WriteStartObject();
+            w.WriteString("status", status);
+            if (held != null) w.WriteString("token", held);
+            w.WriteEndObject();
+        }
+        return new Response(200, "application/json", buffer.ToArray());
     }
 
     /// <summary>A whole number from the payload (a number, or digits in text); missing gives the fallback; anything else fails.</summary>

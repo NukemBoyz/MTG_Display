@@ -50,14 +50,14 @@ jobs:
           set -euo pipefail
           if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "Not a version tag: $TAG"; exit 1; fi
           version="${TAG#v}"
-          setup="setup/MTG_Display_Setup_$version.exe"
+          setup="setup/TCG_GameNight_Setup_$version.exe"
           if [ ! -f "$setup" ]; then echo "$setup was not built: the tag and the version in Directory.Build.props disagree."; ls -la setup; exit 1; fi
           cat > notes.md <<NOTES
-          Windows Setup for MTG Display $version.
+          Windows Setup for TCG GameNight $version.
 
-          Download \`MTG_Display_Setup_$version.exe\` below and run it; Windows asks for administrator approval. Needs 64-bit Windows 10 or 11, nothing else to install. Running it over an older version upgrades it and keeps saved matches.
+          Download \`TCG_GameNight_Setup_$version.exe\` below and run it; Windows asks for administrator approval. Needs 64-bit Windows 10 or 11, nothing else to install. Running it over an older version upgrades it and keeps saved matches.
 
           Setup is not code-signed, so SmartScreen may warn: click "More info", then "Run anyway". What the app does and how to use it is in the [README](https://github.com/$GH_REPO/blob/$TAG/README.md).
           NOTES
           sha256sum "$setup"
-          gh release create "$TAG" "$setup" --verify-tag --title "MTG Display $version" --notes-file notes.md
+          gh release create "$TAG" "$setup" --verify-tag --title "TCG GameNight $version" --notes-file notes.md

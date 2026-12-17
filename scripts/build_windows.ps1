@@ -1,5 +1,5 @@
 <#
-  Builds MTG Display for Windows: runs the tests, publishes one self-contained MTG_Display.exe (no .NET install
+  Builds TCG GameNight for Windows: runs the tests, publishes one self-contained MTG_Display.exe (no .NET install
   needed on the PC that runs it) into dist\app, and wraps it in Setup under dist\installer.
 
   Needs the .NET 8 SDK (or newer) and, for Setup, Inno Setup 6.   -SkipInstaller stops after dist\app.
@@ -29,7 +29,7 @@ try {
     if (-not (Test-Path $ISCC)) { throw "Inno Setup not found at $ISCC. Install Inno Setup 6 or pass -ISCC, or use -SkipInstaller." }
     & $ISCC "/DAppVersion=$Version" installer\MTG_Display.iss
     if ($LASTEXITCODE -ne 0) { throw 'Installer build failed.' }
-    "Built dist\installer\MTG_Display_Setup_$Version.exe"
+    "Built dist\installer\TCG_GameNight_Setup_$Version.exe"
 } finally {
     Pop-Location
 }

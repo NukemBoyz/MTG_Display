@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Windows;
@@ -7,12 +8,12 @@ using MtgDisplay.Core;
 namespace MtgDisplay.App;
 
 /// <summary>What was asked for on the command line.</summary>
-public sealed record Options(int Port, string? Ip, bool OpenScoreboard, string? DataDir, bool ThisPcOnly, string? ScreenshotDir)
+public sealed record Options(int Port, string? Ip, bool OpenScoreboard, string? DataDir, bool ThisPcOnly, string? ScreenshotDir, double ScreenshotScale = 1)
 {
     public static Options Parse(string[] args, out string? error)
     {
         error = null;
-        int port = 8080; string? ip = null, data = null, shots = null; bool board = true, local = false;
+        int port = 8080; string? ip = null, data = null, shots = null; bool board = true, local = false; double scale = 1;
         for (int i = 0; i < args.Length; i++)
         {
             string? Next() => i + 1 < args.Length ? args[++i] : null;
@@ -29,9 +30,12 @@ public sealed record Options(int Port, string? Ip, bool OpenScoreboard, string? 
                 case "--data-dir": data = Next(); break;
                 case "--this-pc-only": local = true; break;
                 case "--screenshot": shots = Next(); break;
+                case "--screenshot-scale":      // pictures at 1.5 or 2 times the size, for the Store listing
+                    if (!double.TryParse(Next(), NumberStyles.Float, CultureInfo.InvariantCulture, out scale) || scale < 1 || scale > 3) error = "--screenshot-scale is a number from 1 to 3.";
+                    break;
             }
         }
-        return new Options(port, ip, board, data, local, shots);
+        return new Options(port, ip, board, data, local, shots, scale);
     }
 }
 
@@ -56,7 +60,7 @@ public partial class App : Application
         var options = Options.Parse(args, out string? problem);
         if (problem != null)
         {
-            MessageBox.Show(problem, "MTG Display", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show(problem, "TCG GameNight", MessageBoxButton.OK, MessageBoxImage.Error);
             return false;
         }
 
@@ -68,9 +72,9 @@ public partial class App : Application
         catch (SocketException)
         {
             MessageBox.Show(
-                $"Port {options.Port} is already in use. MTG Display may already be running; look for its window on the taskbar.\n\n" +
+                $"Port {options.Port} is already in use. TCG GameNight may already be running; look for its window on the taskbar.\n\n" +
                 "To run a second copy, start it with another port, for example:  MTG_Display.exe --port 8090",
-                "MTG Display could not start", MessageBoxButton.OK, MessageBoxImage.Error);
+                "TCG GameNight could not start", MessageBoxButton.OK, MessageBoxImage.Error);
             return false;
         }
 
@@ -87,7 +91,7 @@ public partial class App : Application
             timer.Tick += (_, _) =>
             {
                 timer.Stop();
-                window.SavePictures(options.ScreenshotDir);
+                window.SavePictures(options.ScreenshotDir, options.ScreenshotScale);
                 window.CloseWithoutAsking();
             };
             timer.Start();
