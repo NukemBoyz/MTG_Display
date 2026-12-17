@@ -41,9 +41,11 @@ jobs:
         run: |
           $kit = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\App Certification Kit\appcert.exe' -ErrorAction SilentlyContinue
           if (-not $kit) { 'The App Certification Kit is not on this image; skipped.'; exit 0 }
+          $msix = Get-ChildItem dist/msix/*.msix -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $msix) { 'No package was built; skipped.'; exit 0 }
           New-Item -ItemType Directory -Force clean-pc | Out-Null
           & $kit.FullName reset
-          & $kit.FullName test -appxpackagepath (Get-Item dist/msix/*.msix).FullName -reportoutputpath "$PWD\clean-pc\wack-report.xml"
+          & $kit.FullName test -appxpackagepath $msix.FullName -reportoutputpath "$PWD\clean-pc\wack-report.xml"
           if (Test-Path clean-pc\wack-report.xml) { Select-String -Path clean-pc\wack-report.xml -Pattern 'OVERALL_RESULT="[A-Z]+"' | ForEach-Object { $_.Matches.Value } }
       - uses: actions/upload-artifact@v4
         if: always()

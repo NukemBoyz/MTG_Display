@@ -85,13 +85,12 @@ public sealed class WebServer : IDisposable
                 timeout.CancelAfter(TimeSpan.FromSeconds(10));
                 var stream = client.GetStream();
                 var from = (client.Client.RemoteEndPoint as IPEndPoint)?.Address;
-                if (from != null && !IsNearby(from))
-                {
-                    await stream.WriteAsync(Json(403, "{\"error\": \"only devices on this network\"}").ToBytes(false), timeout.Token).ConfigureAwait(false);
-                    return;
-                }
+                // Read the request even from a device that gets turned away: closing a connection with unread data in it
+                // resets it, and the device may then never see the answer.
                 var request = await ReadRequest(stream, timeout.Token).ConfigureAwait(false);
-                var response = request == null ? Json(400, "{\"error\": \"bad request\"}") : Route(request with { From = from });
+                var response = from != null && !IsNearby(from) ? Json(403, "{\"error\": \"only devices on this network\"}")
+                    : request == null ? Json(400, "{\"error\": \"bad request\"}")
+                    : Route(request with { From = from });
                 await stream.WriteAsync(response.ToBytes(request?.Method == "HEAD"), timeout.Token).ConfigureAwait(false);
             }
         }

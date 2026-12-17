@@ -242,6 +242,9 @@ public class ServerTests : IDisposable
         _server.IsNearby = _ => false;
         using var response = await _http.GetAsync("/api/state");
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        // A turned-away request that carries a body still gets its answer (the server reads it before closing).
+        using var post = await _http.PostAsync("/api/match/1/adjust", new StringContent("{\"player\": 1, \"delta\": -3}" + new string(' ', 60_000)));
+        Assert.Equal(HttpStatusCode.Forbidden, post.StatusCode);
     }
 
     [Theory]
