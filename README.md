@@ -333,11 +333,13 @@ that tag and attaches Setup to a new release.
 ### Building the Microsoft Store package
 
 ```powershell
-./scripts/build_msix.ps1 -IdentityName <Name> -Publisher "CN=<...>" -PublisherDisplayName <...>
+./scripts/build_msix.ps1
 ```
 
-The three values are on Partner Center's **Product identity** page once the
-app's name is reserved. It publishes the app on its own (it leaves `dist/app`
+Its defaults are the package identity Partner Center gives TCG GameNight under
+**Product identity** (Name `NDTech.TCGGameNight`, Publisher
+`CN=61E336C2-07FA-443B-A895-705E8A172A4A`, publisher display name `ND Tech`; Store ID
+`9NF4CK8J96RC`). It publishes the app on its own (it leaves `dist/app`
 alone), packs it with the manifest and pictures in `installer/msix/`, and writes
 `dist/msix/TCG_GameNight_<version>.msix`, unsigned: the Store signs it. Microsoft's
 packing tools come from NuGet the first time, so the Windows SDK is not needed.

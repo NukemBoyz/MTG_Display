@@ -21,7 +21,7 @@ jobs:
         run: |
           ./scripts/build_windows.ps1
           # The certificate's subject has to be the package's Publisher (build_msix.ps1's default).
-          $cert = New-SelfSignedCertificate -Type Custom -Subject 'CN=NukemBoyz' -KeyUsage DigitalSignature `
+          $cert = New-SelfSignedCertificate -Type Custom -Subject 'CN=61E336C2-07FA-443B-A895-705E8A172A4A' -KeyUsage DigitalSignature `
             -CertStoreLocation Cert:\CurrentUser\My -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}')
           $password = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(24))
           Export-PfxCertificate -Cert $cert -FilePath test.pfx -Password (ConvertTo-SecureString $password -AsPlainText -Force) | Out-Null

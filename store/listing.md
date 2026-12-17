@@ -51,7 +51,9 @@ Konami.
 
 ## Search terms (up to 7)
 
-life counter · commander · scoreboard · tournament · card game · game night · TCG
+life counter · commander · scoreboard · tournament · card game · game night · trading card game
+
+(Partner Center would not take `TCG` on its own as a keyword.)
 
 ## What's new in this version
 

@@ -4,15 +4,15 @@
   installer\msix\Assets, and packs it with Microsoft's makeappx and makepri. Those come from the
   Microsoft.Windows.SDK.BuildTools NuGet package (installer\msix\SdkTools.csproj), so no Windows SDK is needed.
 
-  For the Store: give the Name, Publisher and PublisherDisplayName Partner Center shows under Product identity, and
-  leave the certificate out; the Store signs the package. To install a package for testing, sign it with
+  For the Store: the defaults are the Name, Publisher and PublisherDisplayName Partner Center shows under Product
+  identity for TCG GameNight (Store ID 9NF4CK8J96RC), so leave them and the certificate out; the Store signs the package. To install a package for testing, sign it with
   -CertificateFile (a .pfx the test PC trusts) and -CertificatePassword.
   The version comes from Directory.Build.props.
 #>
 param(
-    [string]$IdentityName = 'NukemBoyz.TCGGameNight',
-    [string]$Publisher = 'CN=NukemBoyz',
-    [string]$PublisherDisplayName = 'NukemBoyz',
+    [string]$IdentityName = 'NDTech.TCGGameNight',
+    [string]$Publisher = 'CN=61E336C2-07FA-443B-A895-705E8A172A4A',
+    [string]$PublisherDisplayName = 'ND Tech',
     [string]$DisplayName = 'TCG GameNight',
     [string]$Description = 'Life counters for every table on one scoreboard, with a phone counter for each player over the local network.',
     [switch]$SkipTests,
