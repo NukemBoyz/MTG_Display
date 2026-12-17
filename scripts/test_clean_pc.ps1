@@ -36,7 +36,25 @@ function Stop-App {
     Get-Process MTG_Display -ErrorAction SilentlyContinue | Stop-Process -Force
     for ($i = 0; $i -lt 20 -and (Get-Process MTG_Display -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 500 }
 }
-$uninstallKeys = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
+function Note-AppState([string]$when) {
+    # What a failed start left behind, so the log says why without a second run.
+    Note "      -- $when"
+    $procs = @(Get-CimInstance Win32_Process -Filter "Name = 'MTG_Display.exe'")
+    if (-not $procs) { Note '      no MTG_Display process' }
+    foreach ($proc in $procs) {
+        $owner = Invoke-CimMethod -InputObject $proc -MethodName GetOwner
+        $title = (Get-Process -Id $proc.ProcessId -ErrorAction SilentlyContinue).MainWindowTitle
+        Note "      process $($proc.ProcessId) of $($owner.Domain)\$($owner.User), session $($proc.SessionId), window '$title'"
+    }
+    Note "      listening on 8080: $([bool](Get-NetTCPConnection -LocalPort 8080 -State Listen -ErrorAction SilentlyContinue))"
+    Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 1, 2, 3; StartTime = (Get-Date).AddMinutes(-5) } -ErrorAction SilentlyContinue |
+        Select-Object -First 4 | ForEach-Object {
+            $text = $_.Message -replace '\s+', ' '
+            Note ('      event ' + $_.ProviderName + ': ' + $text.Substring(0, [Math]::Min(500, $text.Length)))
+        }
+}
+$uninstallKeys = 
+'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
 function Get-Installed { Get-ItemProperty $uninstallKeys -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like 'TCG GameNight*' } }
 $lanIp = (Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -notlike '127.*' -and $_.PrefixOrigin -ne 'WellKnown' } | Select-Object -First 1).IPAddress
 Note "Windows $([Environment]::OSVersion.Version), network profile: $((Get-NetConnectionProfile | Select-Object -ExpandProperty NetworkCategory) -join ', '), address $lanIp"
@@ -61,8 +79,17 @@ net user $user $password /add /y | Out-Null
 Set-Service seclogon -StartupType Manual; Start-Service seclogon
 $credential = New-Object System.Management.Automation.PSCredential($user, (ConvertTo-SecureString $password -AsPlainText -Force))
 try {
-    Start-Process $app -Credential $credential -LoadUserProfile -WorkingDirectory 'C:\Program Files\TCG GameNight' | Out-Null
-    Check 'a standard user can start it and phones get an answer' { Wait-Server }
+    $started = Start-Process $app -Credential $credential -LoadUserProfile -WorkingDirectory 'C:\Program Files\TCG GameNight' -PassThru
+    $answered = Wait-Server
+    Check 'a standard user can start it and phones get an answer' { $answered }
+    if (-not $answered) {
+        Note "      started as process $($started.Id), exited: $($started.HasExited)$(if ($started.HasExited) { ', code ' + $started.ExitCode })"
+        Note-AppState 'after starting it as the standard user'
+        Stop-App
+        Start-Process $app -WorkingDirectory 'C:\Program Files\TCG GameNight'
+        Note "INFO  started by the administrator instead, it answers: $(Wait-Server)"
+        if (-not (Wait-Server 1)) { Note-AppState 'after starting it as the administrator' }
+    }
     Check 'the app answers on the network address the QR codes use' {
         (Invoke-WebRequest -UseBasicParsing -TimeoutSec 3 "http://${lanIp}:8080/api/server-info").StatusCode -eq 200
     }
@@ -98,10 +125,14 @@ if ($PreviousSetup) {
         $programs = [Environment]::GetFolderPath('CommonPrograms'); $desktop = [Environment]::GetFolderPath('CommonDesktopDirectory')
         -not (Test-Path "$programs\MTG Display.lnk") -and -not (Test-Path "$desktop\MTG Display.lnk") -and (Test-Path "$programs\TCG GameNight.lnk") -and (Test-Path "$desktop\TCG GameNight.lnk")
     }
-    Check 'the old firewall rule is replaced by the new one, for the same program' {
-        $new = Get-NetFirewallRule -DisplayName 'TCG GameNight - Local Network' -ErrorAction SilentlyContinue
-        -not (Get-NetFirewallRule -DisplayName 'MTG Display - Local Network' -ErrorAction SilentlyContinue) -and $new -and ($new | Get-NetFirewallApplicationFilter).Program -eq $oldApp
+    $new = Get-NetFirewallRule -DisplayName 'TCG GameNight - Local Network' -ErrorAction SilentlyContinue
+    Check 'the old firewall rule is gone' { -not (Get-NetFirewallRule -DisplayName 'MTG Display - Local Network' -ErrorAction SilentlyContinue) }
+    Check 'the new firewall rule is there' { [bool]$new }
+    Check 'the new rule is for the upgraded program' { ($new | Get-NetFirewallApplicationFilter).Program -eq $oldApp }
+    Get-NetFirewallRule -DisplayName '*Local Network*' -ErrorAction SilentlyContinue | ForEach-Object {
+        Note "      rule '$($_.DisplayName)' for $(($_ | Get-NetFirewallApplicationFilter).Program), enabled $($_.Enabled)"
     }
+    Note "      selected tasks: $((Get-Installed).'Inno Setup: Selected Tasks')"
     $p = Start-Process 'C:\Program Files\MTG Display\unins000.exe' -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
     for ($i = 0; $i -lt 30 -and (Test-Path $oldApp); $i++) { Start-Sleep -Seconds 1 }
     Check 'uninstalling the upgraded app removes it and both rules' {
